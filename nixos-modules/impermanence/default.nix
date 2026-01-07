@@ -1,0 +1,23 @@
+{ ... }:
+{
+  boot.initrd.systemd.services.rollback = {
+    description = "Rollback BTRFS root subvolume to a pristine state";
+    wantedBy = [
+      "initrd.target"
+    ];
+    after = [
+      # LUKS/TPM process
+      "systemd-cryptsetup@enc.service"
+      # Wait until hibernation resume has been attempted
+      "systemd-hibernate-resume.service"
+    ];
+    before = [
+      "sysroot.mount"
+    ];
+    unitConfig.DefaultDependencies = "no";
+    serviceConfig.Type = "oneshot";
+    script = builtins.readFile ./rollback.sh;
+    enableStrictShellChecks = true;
+  };
+
+}

@@ -2,6 +2,7 @@
   inputs,
   pkgs,
   self,
+  config,
   ...
 }:
 {
@@ -13,8 +14,28 @@
     inputs.srvos.nixosModules.mixins-terminfo
     inputs.srvos.nixosModules.mixins-nix-experimental
     inputs.srvos.nixosModules.mixins-trusted-nix-caches
+    self.nixosModules.impermanence
   ];
   hardware.facter.reportPath = ./facter.json;
+  sops = {
+    age.keyFile = "/nix/persist/sops-nix-key.txt";
+    defaultSopsFile = ../../secrets/common.yaml;
+
+    secrets.ssh_host_key = {
+      sopsFile = ../../secrets/de-dus1/secrets.yaml;
+    };
+    secrets.wg_key = {
+      sopsFile = ../../secrets/de-dus1/secrets.yaml;
+    };
+  };
+
+  services.openssh.startWhenNeeded = true;
+  services.openssh.hostKeys = [
+    {
+      inherit (config.sops.secrets.ssh_host_key) path;
+      type = "ed25519";
+    }
+  ];
 
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
@@ -84,11 +105,26 @@
     wireguard = {
       enable = true;
       interfaces = {
-        # "wg0" = {
-        #   allowedIPsAsRoutes = true;
-        #   dynamicEndpointRefreshSeconds = 3600;
-        #   listenPort = 51820;
-        # };
+        "wg0" = {
+          allowedIPsAsRoutes = true;
+          dynamicEndpointRefreshSeconds = 3600;
+          listenPort = 51820;
+          ips = [
+            "192.168.127.2/30"
+          ];
+          peers = [
+            {
+              allowedIPs = [
+                "0.0.0.0/0"
+              ];
+              name = "balsa-relic.al68infra.fr";
+              endpoint = "balsa-relic.al68infra.fr:51820";
+              persistentKeepalive = 25;
+              publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
+            }
+          ];
+          privateKeyFile = config.sops.secrets.wg_key.path;
+        };
       };
     };
   };
