@@ -34,14 +34,6 @@
     };
   };
 
-  services.openssh.startWhenNeeded = true;
-  services.openssh.hostKeys = [
-    {
-      inherit (config.sops.secrets.ssh_host_key) path;
-      type = "ed25519";
-    }
-  ];
-
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
@@ -61,8 +53,10 @@
     description = "Albert Larsan";
     hashedPasswordFile = config.sops.secrets.passwd_alarsan68.path;
   };
+
   networking = {
     useNetworkd = true;
+    domain = "al68infra.fr";
     networkmanager.enable = false;
     enableIPv6 = true;
     nftables.enable = true;
@@ -70,6 +64,9 @@
     firewall = {
       allowedUDPPorts = [
         30000
+      ];
+      allowedTCPPorts = [
+        179
       ];
     };
     interfaces = {
@@ -101,11 +98,6 @@
             }
           ];
           routes = [
-            {
-              address = "::";
-              prefixLength = 0;
-              via = "2a0c:b641:870::ffff";
-            }
           ];
         };
 
@@ -135,6 +127,24 @@
           privateKeyFile = config.sops.secrets.wg_key.path;
         };
       };
+    };
+  };
+
+  services = {
+    openssh.startWhenNeeded = true;
+    openssh.hostKeys = [
+      {
+        inherit (config.sops.secrets.ssh_host_key) path;
+        type = "ed25519";
+      }
+    ];
+
+    bird = {
+      enable = true;
+      autoReload = true;
+      checkConfig = true;
+      config = builtins.readFile ./bird.conf;
+      # package = pkgs.bird2;
     };
   };
 
