@@ -8,6 +8,8 @@
     after = [
       # LUKS/TPM process
       "systemd-cryptsetup@enc.service"
+      # The root device
+      "dev-pool-root.device"
       # Wait until hibernation resume has been attempted
       "systemd-hibernate-resume.service"
     ];

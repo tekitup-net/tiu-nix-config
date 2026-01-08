@@ -67,6 +67,11 @@
     enableIPv6 = true;
     nftables.enable = true;
     useDHCP = false;
+    firewall = {
+      allowedUDPPorts = [
+        30000
+      ];
+    };
     interfaces = {
       "ens18" = {
         useDHCP = false;
@@ -112,7 +117,7 @@
         "wg0" = {
           allowedIPsAsRoutes = true;
           dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 51820;
+          listenPort = 30000;
           ips = [
             "192.168.127.2/30"
           ];
@@ -122,9 +127,9 @@
                 "0.0.0.0/0"
               ];
               name = "balsa-relic.al68infra.fr";
-              endpoint = "balsa-relic.al68infra.fr:51820";
+              endpoint = "[2001:861:4f44:cde0::10]:30000";
               persistentKeepalive = 25;
-              publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
+              publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
