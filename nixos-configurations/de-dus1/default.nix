@@ -20,12 +20,17 @@
   sops = {
     age.keyFile = "/nix/persist/sops-nix-key.txt";
     defaultSopsFile = ../../secrets/common.yaml;
-
-    secrets.ssh_host_key = {
-      sopsFile = ../../secrets/de-dus1/secrets.yaml;
-    };
-    secrets.wg_key = {
-      sopsFile = ../../secrets/de-dus1/secrets.yaml;
+    secrets = {
+      ssh_host_key = {
+        sopsFile = ../../secrets/de-dus1/secrets.yaml;
+      };
+      wg_key = {
+        sopsFile = ../../secrets/de-dus1/secrets.yaml;
+      };
+      passwd_alarsan68 = {
+        sopsFile = ../../secrets/de-dus1/secrets.yaml;
+        neededForUsers = true;
+      };
     };
   };
 
@@ -52,10 +57,9 @@
     isNormalUser = true;
     extraGroups = [
       "wheel"
-      "libvirtd"
     ];
     description = "Albert Larsan";
-    hashedPasswordFile = "/persist/passwords/alarsan68";
+    hashedPasswordFile = config.sops.secrets.passwd_alarsan68.path;
   };
   networking = {
     useNetworkd = true;
