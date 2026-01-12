@@ -94,6 +94,7 @@
       allowedUDPPorts = [
         30000
         30001
+        30002
       ];
       allowedTCPPorts = [
         179
@@ -172,6 +173,27 @@
                 "2a0c:b641:890:eeee::1/128"
               ];
               name = "FW-MUL-TIU-OPNSENSE";
+              # endpoint = "[2001:861:4f44:cde0::10]:30001";
+              persistentKeepalive = 25;
+              publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
+            }
+          ];
+          privateKeyFile = config.sops.secrets.wg_key.path;
+        };
+        "wg2" = {
+          allowedIPsAsRoutes = true;
+          dynamicEndpointRefreshSeconds = 3600;
+          listenPort = 30002;
+          ips = [
+            # "192.168.127.2/30"
+          ];
+          peers = [
+            {
+              allowedIPs = [
+                "2a0c:b641:892::/48"
+                "2a0c:b641:890:eeee::2/128"
+              ];
+              name = "pfsense-vmbr0";
               # endpoint = "[2001:861:4f44:cde0::10]:30001";
               persistentKeepalive = 25;
               publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
