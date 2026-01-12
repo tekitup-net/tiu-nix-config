@@ -196,7 +196,7 @@
               name = "pfsense-vmbr0";
               # endpoint = "[2001:861:4f44:cde0::10]:30001";
               persistentKeepalive = 25;
-              publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
+              publicKey = "K60Jlq8NaPMt/letJn50ZS2p0mNXJYLXPwuF8yxc4mY=";
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
