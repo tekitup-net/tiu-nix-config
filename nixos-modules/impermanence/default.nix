@@ -1,5 +1,8 @@
-{ ... }:
+{ inputs, ... }:
 {
+  imports = [
+    inputs.impermanence.nixosModules.impermanence
+  ];
   boot.initrd.systemd.services.rollback = {
     description = "Rollback BTRFS root subvolume to a pristine state";
     wantedBy = [
@@ -21,5 +24,11 @@
     script = builtins.readFile ./rollback.sh;
     enableStrictShellChecks = true;
   };
-
+  environment.persistence."/persist" = {
+    enable = true;
+    hideMounts = true;
+    directories = [
+      "/var/lib/nixos"
+    ];
+  };
 }

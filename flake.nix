@@ -1,5 +1,5 @@
 {
-  description = "Description for the project";
+  description = "Configs";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
@@ -10,6 +10,7 @@
     ez-configs = {
       url = "github:ehllie/ez-configs";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
     };
     sops-nix = {
       url = "github:Mic92/sops-nix";
@@ -21,6 +22,14 @@
     };
     srvos = {
       url = "github:nix-community/srvos";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    comin = {
+      url = "github:nlewo/comin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    impermanence = {
+      url = "github:nix-community/impermanence";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -40,7 +49,7 @@
       ];
       ezConfigs = {
         root = ./.;
-        globalArgs = { inherit inputs self; };
+        globalArgs = { inherit inputs; };
       };
       perSystem =
         {

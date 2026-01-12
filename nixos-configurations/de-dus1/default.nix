@@ -1,7 +1,6 @@
 {
   inputs,
   pkgs,
-  self,
   config,
   ...
 }:
@@ -9,12 +8,13 @@
   imports = [
     inputs.sops-nix.nixosModules.sops
     inputs.disko.nixosModules.disko
-    self.diskoConfigurations.de-dus1
+    inputs.self.diskoConfigurations.de-dus1
     inputs.srvos.nixosModules.server
     inputs.srvos.nixosModules.mixins-terminfo
     inputs.srvos.nixosModules.mixins-nix-experimental
     inputs.srvos.nixosModules.mixins-trusted-nix-caches
-    self.nixosModules.impermanence
+    inputs.self.nixosModules.impermanence
+    inputs.comin.nixosModules.comin
   ];
   hardware.facter.reportPath = ./facter.json;
   sops = {
@@ -34,12 +34,39 @@
     };
   };
 
+  services.comin = {
+    enable = true;
+    remotes = [
+      {
+        name = "origin";
+        url = "https://git.sr.ht/~albertlarsan68/tiu-nix-config";
+      }
+    ];
+  };
+
+  environment.persistence."/persist" = {
+    directories = [
+      "/var/lib/comin"
+    ];
+  };
+
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
 
+  system.nixos-init.enable = true;
+  services.userborn.enable = true;
+  system.etc.overlay.enable = true;
+
+  nix.settings.auto-optimise-store = true;
+  nix.daemonCPUSchedPolicy = "batch";
+  nix.settings.trusted-users = [
+    "@wheel"
+  ];
+
+  users.mutableUsers = false;
   users.users.alarsan68 = {
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoBEnt0UE86CL8VMzXukzpAgG4Qk0Sx9DBOv4BnVIIy alarsan68"
@@ -49,6 +76,7 @@
     isNormalUser = true;
     extraGroups = [
       "wheel"
+      "bird"
     ];
     description = "Albert Larsan";
     hashedPasswordFile = config.sops.secrets.passwd_alarsan68.path;
