@@ -97,6 +97,17 @@
       ];
     };
     interfaces = {
+      "lo" = {
+        useDHCP = false;
+        ipv6 = {
+          addresses = [
+            {
+              address = "2a0c:b641:890:ffff::1";
+              prefixLength = 128;
+            }
+          ];
+        };
+      };
       "ens18" = {
         useDHCP = false;
         ipv6 = {
