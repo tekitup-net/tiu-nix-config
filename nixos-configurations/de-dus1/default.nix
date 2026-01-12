@@ -62,9 +62,8 @@
 
   nix.settings.auto-optimise-store = true;
   nix.daemonCPUSchedPolicy = "batch";
-  nix.settings.trusted-users = [
-    "@wheel"
-  ];
+  services.qemuGuest.enable = true;
+  srvos.boot.consoles = [ "tty0" ];
 
   users.mutableUsers = false;
   users.users.alarsan68 = {
