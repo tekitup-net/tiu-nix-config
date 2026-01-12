@@ -118,13 +118,6 @@
               prefixLength = 112;
             }
           ];
-          routes = [
-            {
-              address = "::";
-              prefixLength = 0;
-              via = "2a0c:b640:10::2:ffff";
-            }
-          ];
         };
       };
       "ens19" = {
@@ -135,8 +128,6 @@
               address = "2a0c:b641:870::31";
               prefixLength = 112;
             }
-          ];
-          routes = [
           ];
         };
 
@@ -185,6 +176,16 @@
       checkConfig = true;
       config = builtins.readFile ./bird.conf;
       # package = pkgs.bird2;
+    };
+  };
+
+  systemd.network.config = {
+    networkConfig = {
+      SpeedMeter = true;
+      IPv6Forwarding = true;
+      IPv4Forwarding = true;
+      ManageForeignRoutes = false;
+      ManageForeignRoutingPolicyRules = false;
     };
   };
 
