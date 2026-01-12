@@ -89,6 +89,7 @@
     nftables.enable = true;
     useDHCP = false;
     firewall = {
+      checkReversePath = "loose";
       allowedUDPPorts = [
         30000
       ];
