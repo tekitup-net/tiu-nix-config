@@ -181,7 +181,6 @@
 
   systemd.network.config = {
     networkConfig = {
-      SpeedMeter = true;
       IPv6Forwarding = true;
       IPv4Forwarding = true;
       ManageForeignRoutes = false;
