@@ -53,9 +53,9 @@
     description = "Albert Larsan";
     hashedPasswordFile = config.sops.secrets.passwd_alarsan68.path;
   };
-
   networking = {
     useNetworkd = true;
+    hostName = "de-dus1";
     domain = "al68infra.fr";
     networkmanager.enable = false;
     enableIPv6 = true;
@@ -128,6 +128,7 @@
         };
       };
     };
+
   };
 
   services = {
