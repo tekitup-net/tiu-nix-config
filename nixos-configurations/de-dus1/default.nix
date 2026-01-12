@@ -93,6 +93,7 @@
       checkReversePath = "loose";
       allowedUDPPorts = [
         30000
+        30001
       ];
       allowedTCPPorts = [
         179
@@ -153,6 +154,27 @@
               endpoint = "[2001:861:4f44:cde0::10]:30000";
               persistentKeepalive = 25;
               publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
+            }
+          ];
+          privateKeyFile = config.sops.secrets.wg_key.path;
+        };
+        "wg1" = {
+          allowedIPsAsRoutes = true;
+          dynamicEndpointRefreshSeconds = 3600;
+          listenPort = 30001;
+          ips = [
+            # "192.168.127.2/30"
+          ];
+          peers = [
+            {
+              allowedIPs = [
+                "2a0c:b641:891::/48"
+                "2a0c:b641:890:eeee::1/128"
+              ];
+              name = "FW-MUL-TIU-OPNSENSE";
+              # endpoint = "[2001:861:4f44:cde0::10]:30001";
+              persistentKeepalive = 25;
+              publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
