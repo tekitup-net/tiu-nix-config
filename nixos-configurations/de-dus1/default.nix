@@ -133,7 +133,25 @@
             }
           ];
         };
-
+      };
+      "ens20" = {
+        useDHCP = false;
+        ipv4 = {
+          addresses = [
+            {
+              address = "185.1.155.74";
+              prefixLength = 24;
+            }
+          ];
+        };
+        ipv6 = {
+          addresses = [
+            {
+              address = "2a0c:b641:701::a5:20:8674:1";
+              prefixLength = 64;
+            }
+          ];
+        };
       };
     };
     wireguard = {
@@ -164,7 +182,7 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 30001;
           ips = [
-            # "192.168.127.2/30"
+            "fe80::1234:5678/64"
           ];
           peers = [
             {
@@ -185,7 +203,7 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 30002;
           ips = [
-            # "192.168.127.2/30"
+            "fe80::1234:5678/64"
           ];
           peers = [
             {
