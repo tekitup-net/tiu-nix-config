@@ -182,13 +182,13 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 30001;
           ips = [
-            "fd54:49:55::1/64"
+            "fe80:1234:5678::1/64"
           ];
           peers = [
             {
               allowedIPs = [
                 "2a0c:b641:891::/48"
-                "fd54:49:55::2/128"
+                "fe80:1234::5678:2/128"
               ];
               name = "FW-MUL-TIU-OPNSENSE";
               endpoint = "[2001:861:4f46:24b0:be24:11ff:fe61:3589]:30001";
