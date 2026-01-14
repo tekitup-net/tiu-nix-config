@@ -94,7 +94,6 @@
       allowedUDPPorts = [
         30000
         30001
-        30002
       ];
       allowedTCPPorts = [
         179
