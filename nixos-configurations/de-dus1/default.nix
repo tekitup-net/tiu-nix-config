@@ -182,39 +182,18 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 30001;
           ips = [
-            "fe80::1234:5678/64"
+            "fd54:49:55::1/64"
           ];
           peers = [
             {
               allowedIPs = [
                 "2a0c:b641:891::/48"
-                "2a0c:b641:890:eeee::1/128"
+                "fd54:49:55::2/128"
               ];
               name = "FW-MUL-TIU-OPNSENSE";
-              # endpoint = "[2001:861:4f44:cde0::10]:30001";
+              endpoint = "[2001:861:4f46:24b0:be24:11ff:fe61:3589]:30001";
               persistentKeepalive = 25;
               publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
-            }
-          ];
-          privateKeyFile = config.sops.secrets.wg_key.path;
-        };
-        "wg2" = {
-          allowedIPsAsRoutes = true;
-          dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 30002;
-          ips = [
-            "fe80::1234:5678/64"
-          ];
-          peers = [
-            {
-              allowedIPs = [
-                "2a0c:b641:892::/48"
-                "2a0c:b641:890:eeee::2/128"
-              ];
-              name = "pfsense-vmbr0";
-              # endpoint = "[2001:861:4f44:cde0::10]:30001";
-              persistentKeepalive = 25;
-              publicKey = "K60Jlq8NaPMt/letJn50ZS2p0mNXJYLXPwuF8yxc4mY=";
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
