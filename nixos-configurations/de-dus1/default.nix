@@ -177,7 +177,7 @@
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
         };
-        "wg1" = {
+        "wg-tekitup" = {
           allowedIPsAsRoutes = true;
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 30001;
