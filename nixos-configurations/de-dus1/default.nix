@@ -44,6 +44,12 @@
     ];
   };
 
+  environment.systemPackages = [
+    pkgs.traceroute
+    pkgs.tcpdump
+    pkgs.whois
+  ];
+
   environment.persistence."/persist" = {
     directories = [
       "/var/lib/comin"
