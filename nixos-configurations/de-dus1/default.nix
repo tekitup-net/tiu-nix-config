@@ -194,6 +194,7 @@
             {
               allowedIPs = [
                 "2a0c:b641:891::/48"
+                "2a0c:b641:89b::/48"
                 "fe80:1234:5678::2/128"
               ];
               name = "FW-MUL-TIU-OPNSENSE";
