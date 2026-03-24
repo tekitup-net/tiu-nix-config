@@ -120,69 +120,40 @@
       };
       "ens18" = {
         useDHCP = false;
-        ipv6 = {
-          addresses = [
-            {
-              address = "2a0c:b640:10::2:49";
-              prefixLength = 112;
-            }
-          ];
-        };
       };
       "ens19" = {
         useDHCP = false;
-        ipv6 = {
-          addresses = [
-            {
-              address = "2a0c:b641:870::31";
-              prefixLength = 112;
-            }
-          ];
-        };
       };
       "ens20" = {
         useDHCP = false;
-        ipv4 = {
-          addresses = [
-            {
-              address = "185.1.155.74";
-              prefixLength = 24;
-            }
-          ];
-        };
-        ipv6 = {
-          addresses = [
-            {
-              address = "2a0c:b641:701::a5:20:8674:1";
-              prefixLength = 64;
-            }
-          ];
-        };
+      };
+      "ens21" = {
+        useDHCP = false;
       };
     };
     wireguard = {
       enable = true;
       interfaces = {
-        "wg0" = {
-          allowedIPsAsRoutes = true;
-          dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 30000;
-          ips = [
-            "192.168.127.2/30"
-          ];
-          peers = [
-            {
-              allowedIPs = [
-                "0.0.0.0/0"
-              ];
-              name = "balsa-relic.al68infra.fr";
-              endpoint = "[2001:861:4f44:cde0::10]:30000";
-              persistentKeepalive = 25;
-              publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
-            }
-          ];
-          privateKeyFile = config.sops.secrets.wg_key.path;
-        };
+        # "wg0" = {
+        #   allowedIPsAsRoutes = true;
+        #   dynamicEndpointRefreshSeconds = 3600;
+        #   listenPort = 30000;
+        #   ips = [
+        #     "192.168.127.2/30"
+        #   ];
+        #   peers = [
+        #     {
+        #       allowedIPs = [
+        #         "0.0.0.0/0"
+        #       ];
+        #       name = "balsa-relic.al68infra.fr";
+        #       endpoint = "[2001:861:4f44:cde0::10]:30000";
+        #       persistentKeepalive = 25;
+        #       publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
+        #     }
+        #   ];
+        #   privateKeyFile = config.sops.secrets.wg_key.path;
+        # };
         "wg-tekitup" = {
           allowedIPsAsRoutes = true;
           dynamicEndpointRefreshSeconds = 3600;
@@ -208,6 +179,64 @@
       };
     };
 
+  };
+
+  systemd.network.networks = {
+    "30-main-upstream" = {
+      matchConfig = {
+        PermanentMACAddress = "bc:24:11:42:f3:34";
+      };
+      addresses = [
+        {
+          Address = "194.28.99.203/27";
+        }
+        {
+          Address = "2a0c:b640:10::203/112";
+        }
+      ];
+      routes = [
+        {
+          Gateway = "194.28.99.222";
+          Metric = 2147483646;
+        }
+        {
+          Gateway = "2a0c:b640:10::ffff";
+          Metric = 2147483646;
+        }
+      ];
+    };
+    "30-extra-upstream" = {
+      matchConfig = {
+        PermanentMACAddress = "bc:24:11:76:c9:2d";
+      };
+      addresses = [
+        {
+          Address = "10.192.72.31/24";
+        }
+        {
+          Address = "2a0c:b641:870::31/112";
+        }
+      ];
+      routes = [
+        {
+          Gateway = "2a0c:b641:870::ffff";
+          Metric = 2147483647;
+        }
+      ];
+    };
+    "30-locix-dux" = {
+      matchConfig = {
+        PermanentMACAddress = "bc:24:11:29:c6:a4";
+      };
+      addresses = [
+        {
+          Address = "185.1.155.74/24";
+        }
+        {
+          Address = "2a0c:b641:701::a5:20:8674:1/64";
+        }
+      ];
+    };
   };
 
   services = {
