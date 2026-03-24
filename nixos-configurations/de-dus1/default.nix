@@ -115,6 +115,10 @@
               address = "2a0c:b641:890:ffff::1";
               prefixLength = 128;
             }
+            {
+              address = "191.96.88.1";
+              prefixLength = 32;
+            }
           ];
         };
       };
