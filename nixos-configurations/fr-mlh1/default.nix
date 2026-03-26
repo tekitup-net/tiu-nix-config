@@ -259,7 +259,7 @@
         };
         addresses = [
           {
-            Address = "fe80::2/64";
+            Address = "fe80::1:2/64";
           }
         ];
         linkConfig = {
