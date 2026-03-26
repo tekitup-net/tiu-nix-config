@@ -139,7 +139,7 @@
     wireguard = {
       enable = true;
       interfaces = {
-        "wg0" = {
+        "wg_de_dus1" = {
           allowedIPsAsRoutes = false;
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
@@ -228,6 +228,7 @@
           {
             Gateway = "10.66.86.254";
             Metric = 2147483647;
+            PreferredSource = "10.66.86.17";
           }
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
@@ -236,6 +237,7 @@
           {
             Gateway = "10.66.86.254";
             Table = "wan";
+            PreferredSource = "10.66.86.17";
           }
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
@@ -246,8 +248,29 @@
           {
             FirewallMark = 65537;
             Table = "wan";
+            Family = "both";
           }
         ];
+      };
+      "30-gre-de-dus1" = {
+        matchConfig = {
+          Name = "gre_de_dus1";
+        };
+        addresses = [
+          {
+            Address = "fe80::2/64";
+          }
+        ];
+        linkConfig = {
+          MTUBytes = 1500;
+        };
+      };
+      "40-wg_de_dus1" = {
+        networkConfig = {
+          Tunnel = [
+            "gre_de_dus1"
+          ];
+        };
       };
     };
     netdevs = {
@@ -256,6 +279,19 @@
           Kind = "dummy";
           Name = "dummy";
           Description = "Store the global IP addresses";
+        };
+      };
+      "30-gre-de-dus1" = {
+        netdevConfig = {
+          Kind = "ip6gre";
+          Name = "gre_de_dus1";
+          Description = "Interface for IGP";
+        };
+        tunnelConfig = {
+          Local = "fe80::2%wg_de_dus1";
+          Remote = "fe80::1%wg_de_dus1";
+          DiscoverPathMTU = false;
+          IgnoreDontFragment = true;
         };
       };
     };
