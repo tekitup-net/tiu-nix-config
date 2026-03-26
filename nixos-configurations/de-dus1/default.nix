@@ -261,9 +261,9 @@
         Tunnel = [
           "gre_fr_mlh1"
         ];
-        linkConfig = [
-          Multicast = "yes";
-        ];
+      };
+      linkConfig = {
+        Multicast = "yes";
       };
     };
   };
