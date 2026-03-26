@@ -138,7 +138,7 @@
     wireguard = {
       enable = true;
       interfaces = {
-        "wg0" = {
+        "wg_fr_mlh1" = {
           allowedIPsAsRoutes = true;
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
