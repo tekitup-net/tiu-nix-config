@@ -1,14 +1,21 @@
 keys:
   - &alarsan68 age15lsjexvhyn3apxa6909sxehxlwuq48ny8cwg9h0axm2cxjs6g5js58485v
   - &de_dus1 age12vr4guk77muyf2y2pz0kx2xy9ydpta4d4tqn2amnye30gc99ad7skhcgwu
+  - &fr_mlh1 age16elh2eluq5ysfgcfwun8c9xe9r5tj9kj5d8vzspgwzsc3d26cvfqjynmg9
 creation_rules:
   - path_regex: secrets/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *de_dus1
+      - *fr_mlh1
       - *alarsan68
   - path_regex: secrets/de-dus1/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *de_dus1
+      - *alarsan68
+  - path_regex: secrets/fr-mlh1/[^/]+\.(yaml|json|env|ini)$
+    key_groups:
+    - age:
+      - *fr_mlh1
       - *alarsan68
