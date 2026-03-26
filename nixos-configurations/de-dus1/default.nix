@@ -138,26 +138,26 @@
     wireguard = {
       enable = true;
       interfaces = {
-        # "wg0" = {
-        #   allowedIPsAsRoutes = true;
-        #   dynamicEndpointRefreshSeconds = 3600;
-        #   listenPort = 30000;
-        #   ips = [
-        #     "192.168.127.2/30"
-        #   ];
-        #   peers = [
-        #     {
-        #       allowedIPs = [
-        #         "0.0.0.0/0"
-        #       ];
-        #       name = "balsa-relic.al68infra.fr";
-        #       endpoint = "[2001:861:4f44:cde0::10]:30000";
-        #       persistentKeepalive = 25;
-        #       publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
-        #     }
-        #   ];
-        #   privateKeyFile = config.sops.secrets.wg_key.path;
-        # };
+        "wg0" = {
+          allowedIPsAsRoutes = true;
+          dynamicEndpointRefreshSeconds = 3600;
+          listenPort = 29035;
+          ips = [
+            "fe80::1/64"
+          ];
+          peers = [
+            {
+              allowedIPs = [
+                "fe80::2/128"
+              ];
+              name = "fr-mlh1.tekitup.fr";
+              # endpoint = "[2001:861:4f44:cde0::10]:30000";
+              persistentKeepalive = 25;
+              publicKey = "Kwgu/cKjcGLCdzdpbrkl5E/7oXBjmm5t1eTY78LrRkw=";
+            }
+          ];
+          privateKeyFile = config.sops.secrets.wg_key.path;
+        };
         "wg-tekitup" = {
           allowedIPsAsRoutes = true;
           dynamicEndpointRefreshSeconds = 3600;

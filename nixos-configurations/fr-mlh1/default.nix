@@ -25,9 +25,9 @@
       ssh_host_key = {
         sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
       };
-      # wg_key = {
-      #   sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
-      # };
+      wg_key = {
+        sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
+      };
       passwd_alarsan68 = {
         sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
         neededForUsers = true;
@@ -140,26 +140,26 @@
     wireguard = {
       enable = true;
       interfaces = {
-        # "wg0" = {
-        #   allowedIPsAsRoutes = true;
-        #   dynamicEndpointRefreshSeconds = 3600;
-        #   listenPort = 30000;
-        #   ips = [
-        #     "192.168.127.2/30"
-        #   ];
-        #   peers = [
-        #     {
-        #       allowedIPs = [
-        #         "0.0.0.0/0"
-        #       ];
-        #       name = "balsa-relic.al68infra.fr";
-        #       endpoint = "[2001:861:4f44:cde0::10]:30000";
-        #       persistentKeepalive = 25;
-        #       publicKey = "QYzkatBqLZXTG2mr0SGY8p5xoEgJS5THLPcbtfv000A=";
-        #     }
-        #   ];
-        #   privateKeyFile = config.sops.secrets.wg_key.path;
-        # };
+        "wg0" = {
+          allowedIPsAsRoutes = true;
+          dynamicEndpointRefreshSeconds = 3600;
+          listenPort = 29035;
+          ips = [
+            "fe80::2/64"
+          ];
+          peers = [
+            {
+              allowedIPs = [
+                "fe80::1/128"
+              ];
+              name = "de-dus1.tekitup.fr";
+              endpoint = "de-dus1.al68infra.fr:29035";
+              persistentKeepalive = 25;
+              publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
+            }
+          ];
+          privateKeyFile = config.sops.secrets.wg_key.path;
+        };
         # "wg-tekitup" = {
         #   allowedIPsAsRoutes = true;
         #   dynamicEndpointRefreshSeconds = 3600;
@@ -189,9 +189,9 @@
   };
   systemd.network = {
     networks = {
-      "30-lo" = {
+      "30-loopback" = {
         matchConfig = {
-          Name = "lo";
+          Name = "dummy";
         };
         addresses = [
           {
@@ -234,6 +234,15 @@
             Metric = 2147483647;
           }
         ];
+      };
+    };
+    netdevs = {
+      "30-loopback" = {
+        netdevConfig = {
+          Kind = "dummy";
+          Name = "dummy";
+          Description = "Store the global IP addresses";
+        };
       };
     };
 
