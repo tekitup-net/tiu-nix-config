@@ -99,6 +99,7 @@
       rejectPackets = true;
       checkReversePath = "loose";
       allowedUDPPorts = [
+        6696 # Babel
         29035
         30001
       ];
