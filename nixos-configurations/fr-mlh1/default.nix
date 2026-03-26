@@ -264,12 +264,16 @@
         ];
         linkConfig = {
           MTUBytes = 1500;
+          Multicast = "yes";
         };
       };
       "40-wg_de_dus1" = {
         networkConfig = {
           Tunnel = [
             "gre_de_dus1"
+          ];
+          linkConfig = [
+            Multicast = "yes";
           ];
         };
       };

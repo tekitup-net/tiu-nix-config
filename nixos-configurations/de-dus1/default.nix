@@ -253,12 +253,16 @@
       ];
       linkConfig = {
         MTUBytes = 1500;
+        Multicast = "yes";
       };
     };
     "40-wg_fr_mlh1" = {
       networkConfig = {
         Tunnel = [
           "gre_fr_mlh1"
+        ];
+        linkConfig = [
+          Multicast = "yes";
         ];
       };
     };
