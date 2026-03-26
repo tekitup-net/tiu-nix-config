@@ -288,8 +288,8 @@
           Description = "Interface for IGP";
         };
         tunnelConfig = {
-          Local = "fe80::2%wg_de_dus1";
-          Remote = "fe80::1%wg_de_dus1";
+          Local = "fe80::2";
+          Remote = "fe80::1";
           DiscoverPathMTU = false;
           IgnoreDontFragment = true;
         };
