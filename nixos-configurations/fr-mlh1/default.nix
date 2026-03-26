@@ -100,8 +100,7 @@
       rejectPackets = true;
       checkReversePath = "loose";
       allowedUDPPorts = [
-        30000
-        30001
+        29035
       ];
       allowedTCPPorts = [
         179
