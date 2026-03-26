@@ -140,7 +140,7 @@
       enable = true;
       interfaces = {
         "wg0" = {
-          allowedIPsAsRoutes = true;
+          allowedIPsAsRoutes = false;
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
@@ -158,6 +158,7 @@
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
+          fwMark = "0x10001";
         };
         # "wg-tekitup" = {
         #   allowedIPsAsRoutes = true;
@@ -231,6 +232,20 @@
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
             Metric = 2147483647;
+          }
+          {
+            Gateway = "10.66.86.254";
+            Table = "wan";
+          }
+          {
+            Gateway = "fe80::4615:24ff:fe1c:3554";
+            Table = "wan";
+          }
+        ];
+        routingPolicyRules = [
+          {
+            FirewallMark = 65537;
+            Table = "wan";
           }
         ];
       };
