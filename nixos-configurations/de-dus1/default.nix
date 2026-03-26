@@ -241,6 +241,42 @@
         }
       ];
     };
+    "30-gre-fr-mlh1" = {
+      matchConfig = {
+        Name = "gre_fr_mlh1";
+      };
+      addresses = [
+        {
+          Address = "fe80::1/64";
+        }
+      ];
+      linkConfig = {
+        MTUBytes = 1500;
+      };
+    };
+    "40-wg_fr_mlh1" = {
+      networkConfig = {
+        Tunnel = [
+          "gre_fr_mlh1"
+        ];
+      };
+    };
+  };
+  systemd.network.netdevs = {
+    "30-gre-fr-mlh1" = {
+      netdevConfig = {
+        Kind = "ip6gre";
+        Name = "gre_fr_mlh1";
+        Description = "Interface for IGP";
+      };
+      tunnelConfig = {
+        Local = "fe80::1";
+        Remote = "fe80::2";
+        DiscoverPathMTU = false;
+        IgnoreDontFragment = true;
+      };
+    };
+
   };
 
   services = {
