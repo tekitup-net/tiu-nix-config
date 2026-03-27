@@ -274,9 +274,6 @@
             "gre_de_dus1"
           ];
         };
-        linkConfig = {
-          Multicast = "yes";
-        };
       };
     };
     netdevs = {

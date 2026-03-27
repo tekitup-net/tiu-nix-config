@@ -263,9 +263,6 @@
           "gre_fr_mlh1"
         ];
       };
-      linkConfig = {
-        Multicast = "yes";
-      };
     };
   };
   systemd.network.netdevs = {
