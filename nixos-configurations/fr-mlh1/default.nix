@@ -319,14 +319,14 @@
         };
       };
       "30-peer-tekitup" = {
-          netdevConfig = {
-            Kind = "vlan";
-            Name = "peer_tekitup";
-          };
-          vlanConfig = {
-            Id = 110;
-          };
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "peer_tekitup";
         };
+        vlanConfig = {
+          Id = 110;
+        };
+      };
     };
 
     config = {
