@@ -100,11 +100,12 @@
       rejectPackets = true;
       checkReversePath = "loose";
       allowedUDPPorts = [
+        4874 # BFD
         6696 # Babel
-        29035
+        29035 # wg_de_dus1
       ];
       allowedTCPPorts = [
-        179
+        179 # BGP
       ];
     };
     interfaces = lib.mkForce { };

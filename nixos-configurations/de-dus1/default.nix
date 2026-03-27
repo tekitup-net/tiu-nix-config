@@ -99,12 +99,13 @@
       rejectPackets = true;
       checkReversePath = "loose";
       allowedUDPPorts = [
+        4874 # BFD
         6696 # Babel
-        29035
-        30001
+        29035 # wg_fr_mlh1
+        30001 # wg_tekitup
       ];
       allowedTCPPorts = [
-        179
+        179 # BGP
       ];
     };
     interfaces = {
