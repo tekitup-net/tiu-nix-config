@@ -254,6 +254,27 @@
           }
         ];
       };
+      "30-peering" = {
+        matchConfig = {
+          PermanentMACAddress = "bc:24:11:3f:d2:cb";
+          Kind = "!vlan";
+        };
+        networkConfig = {
+          VLAN = [
+            "peer_tekitup"
+          ];
+        };
+      };
+      "30-peer-tekitup" = {
+        matchConfig = {
+          Name = "peer_tekitup";
+        };
+        addresses = [
+          {
+            Address = "fe80::110:1/64";
+          }
+        ];
+      };
       "30-gre-de-dus1" = {
         matchConfig = {
           Name = "gre_de_dus1";
@@ -297,6 +318,15 @@
           IgnoreDontFragment = true;
         };
       };
+      "30-peer-tekitup" = {
+          netdevConfig = {
+            Kind = "vlan";
+            Name = "peer_tekitup";
+          };
+          vlanConfig = {
+            Id = 110;
+          };
+        };
     };
 
     config = {
