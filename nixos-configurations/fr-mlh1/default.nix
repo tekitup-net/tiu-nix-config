@@ -100,7 +100,7 @@
       rejectPackets = true;
       checkReversePath = "loose";
       allowedUDPPorts = [
-        4874 # BFD
+        4784 # BFD
         6696 # Babel
         29035 # wg_de_dus1
       ];
