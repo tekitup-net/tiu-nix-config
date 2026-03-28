@@ -255,7 +255,7 @@
         Local = "169.254.1.1";
         Remote = "169.254.1.2";
         DiscoverPathMTU = false;
-        IgnoreDontFragment = true;
+        #IgnoreDontFragment = true;
       };
     };
 

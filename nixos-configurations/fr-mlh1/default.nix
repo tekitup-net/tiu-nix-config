@@ -317,7 +317,7 @@
           Local = "169.254.1.2";
           Remote = "169.254.1.1";
           DiscoverPathMTU = false;
-          IgnoreDontFragment = true;
+          #IgnoreDontFragment = true;
         };
       };
       "30-peer-tekitup" = {
