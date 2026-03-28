@@ -87,6 +87,15 @@
     description = "Albert Larsan";
     hashedPasswordFile = config.sops.secrets.passwd_alarsan68.path;
   };
+  networking.nftables.tables."bfd-rpfilter-bypass" = {
+    family = "inet";
+    content = ''
+      chain rpfilter-bypass {
+        type filter hook prerouting priority mangle + 5;
+        udp dport 4784 accept
+      }
+    '';
+  };
   networking = {
     useNetworkd = true;
     hostName = "de-dus1";
