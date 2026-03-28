@@ -308,7 +308,7 @@
       };
       "30-gre-de-dus1" = {
         netdevConfig = {
-          Kind = "ip6gre";
+          Kind = "gre";
           Name = "gre_de_dus1";
           Description = "Interface for IGP";
         };

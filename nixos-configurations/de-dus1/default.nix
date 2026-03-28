@@ -246,7 +246,7 @@
   systemd.network.netdevs = {
     "30-gre-fr-mlh1" = {
       netdevConfig = {
-        Kind = "ip6gre";
+        Kind = "gre";
         Name = "gre_fr_mlh1";
         Description = "Interface for IGP";
       };
