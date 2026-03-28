@@ -236,6 +236,7 @@
       };
     };
     "40-wg_fr_mlh1" = {
+      matchConfig.Name = "wg_fr_mlh1";
       networkConfig = {
         Tunnel = [
           "gre_fr_mlh1"

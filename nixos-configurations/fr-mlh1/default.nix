@@ -291,6 +291,7 @@
         };
       };
       "40-wg_de_dus1" = {
+        matchConfig.Name = "wg_de_dus1";
         networkConfig = {
           Tunnel = [
             "gre_de_dus1"
