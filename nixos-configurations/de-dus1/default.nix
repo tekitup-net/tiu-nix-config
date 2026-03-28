@@ -146,13 +146,11 @@
           listenPort = 29035;
           ips = [
             "fe80::1/64"
-            "10.0.0.1/30"
           ];
           peers = [
             {
               allowedIPs = [
                 "fe80::2/128"
-                "10.0.0.2/32"
               ];
               name = "fr-mlh1.tekitup.fr";
               # endpoint = "[2001:861:4f44:cde0::10]:30000";
