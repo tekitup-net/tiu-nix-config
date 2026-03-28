@@ -145,39 +145,17 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
-            "fe80::1/64"
+            "169.254.1.1/30"
           ];
           peers = [
             {
               allowedIPs = [
-                "fe80::2/128"
+                "160.254.1.2/32"
               ];
               name = "fr-mlh1.tekitup.fr";
               # endpoint = "[2001:861:4f44:cde0::10]:30000";
               persistentKeepalive = 25;
               publicKey = "Kwgu/cKjcGLCdzdpbrkl5E/7oXBjmm5t1eTY78LrRkw=";
-            }
-          ];
-          privateKeyFile = config.sops.secrets.wg_key.path;
-        };
-        "wg-tekitup" = {
-          allowedIPsAsRoutes = true;
-          dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 30001;
-          ips = [
-            "fe80:1234:5678::1/64"
-          ];
-          peers = [
-            {
-              allowedIPs = [
-                "2a0c:b641:891::/48"
-                "2a0c:b641:89b::/48"
-                "fe80:1234:5678::2/128"
-              ];
-              name = "FW-MUL-TIU-OPNSENSE";
-              endpoint = "[2001:861:4f46:24b0:be24:11ff:fe61:3589]:30001";
-              persistentKeepalive = 25;
-              publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
@@ -273,8 +251,8 @@
         Description = "Interface for IGP";
       };
       tunnelConfig = {
-        Local = "fe80::1";
-        Remote = "fe80::2";
+        Local = "169.254.1.1";
+        Remote = "169.254.1.2";
         DiscoverPathMTU = false;
         IgnoreDontFragment = true;
       };

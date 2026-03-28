@@ -147,12 +147,12 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
-            "fe80::2/64"
+            "169.254.1.2/30"
           ];
           peers = [
             {
               allowedIPs = [
-                "fe80::1/128"
+                "169.254.1.1/32"
               ];
               name = "de-dus1.tekitup.fr";
               endpoint = "de-dus1.al68infra.fr:29035";
@@ -313,8 +313,8 @@
           Description = "Interface for IGP";
         };
         tunnelConfig = {
-          Local = "fe80::2";
-          Remote = "fe80::1";
+          Local = "169.254.1.2";
+          Remote = "169.254.1.1";
           DiscoverPathMTU = false;
           IgnoreDontFragment = true;
         };
