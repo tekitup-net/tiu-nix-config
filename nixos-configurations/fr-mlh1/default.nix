@@ -147,13 +147,13 @@
           dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
-            "fe80::2/64",
+            "fe80::2/64"
             "10.0.0.2/30"
           ];
           peers = [
             {
               allowedIPs = [
-                "fe80::1/128",
+                "fe80::1/128"
                 "10.0.0.1/32"
               ];
               name = "de-dus1.tekitup.fr";
