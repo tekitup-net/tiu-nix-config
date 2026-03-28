@@ -150,7 +150,7 @@
           peers = [
             {
               allowedIPs = [
-                "160.254.1.2/32"
+                "169.254.1.2/32"
               ];
               name = "fr-mlh1.tekitup.fr";
               # endpoint = "[2001:861:4f44:cde0::10]:30000";
