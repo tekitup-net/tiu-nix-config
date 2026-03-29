@@ -267,6 +267,8 @@
         networkConfig = {
           VLAN = [
             "peer_tekitup"
+            "peer_bentn"
+            "peer_chrydel"
           ];
         };
       };
@@ -277,6 +279,26 @@
         addresses = [
           {
             Address = "fe80::110:1/64";
+          }
+        ];
+      };
+      "30-peer-bentn" = {
+        matchConfig = {
+          Name = "peer_bentn";
+        };
+        addresses = [
+          {
+            Address = "fe80::100:1/64";
+          }
+        ];
+      };
+      "30-peer-chrydel" = {
+        matchConfig = {
+          Name = "peer_chrydel";
+        };
+        addresses = [
+          {
+            Address = "fe80::101:1/64";
           }
         ];
       };
@@ -331,6 +353,24 @@
         };
         vlanConfig = {
           Id = 110;
+        };
+      };
+      "30-peer-bentn" = {
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "peer_bentn";
+        };
+        vlanConfig = {
+          Id = 100;
+        };
+      };
+      "30-peer-chrydel" = {
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "peer_chrydel";
+        };
+        vlanConfig = {
+          Id = 101;
         };
       };
     };
