@@ -267,7 +267,7 @@
         networkConfig = {
           VLAN = [
             "peer_tekitup"
-            "peer_bentn"
+            "peer_bentgnu"
             "peer_chrydel"
           ];
         };
@@ -282,9 +282,9 @@
           }
         ];
       };
-      "30-peer-bentn" = {
+      "30-peer-bentgnu" = {
         matchConfig = {
-          Name = "peer_bentn";
+          Name = "peer_bentgnu";
         };
         addresses = [
           {
@@ -355,10 +355,10 @@
           Id = 110;
         };
       };
-      "30-peer-bentn" = {
+      "30-peer-bentgnu" = {
         netdevConfig = {
           Kind = "vlan";
-          Name = "peer_bentn";
+          Name = "peer_bentgnu";
         };
         vlanConfig = {
           Id = 100;
