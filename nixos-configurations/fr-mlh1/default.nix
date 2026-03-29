@@ -59,6 +59,10 @@
 
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
+  boot.kernel.sysctl = {
+    "net.core.rmem_max" = 16777216;
+    "net.core.rmem_default" = 16777216;
+  };
 
   fileSystems."/persist".neededForBoot = true;
   fileSystems."/var/log".neededForBoot = true;
