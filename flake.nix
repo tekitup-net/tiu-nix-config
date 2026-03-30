@@ -66,6 +66,7 @@
         diskoConfigurations = {
           de-dus1 = import ./disko-configurations/de-dus1.nix { };
           fr-mlh1 = import ./disko-configurations/fr-mlh1.nix { };
+          router-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };
