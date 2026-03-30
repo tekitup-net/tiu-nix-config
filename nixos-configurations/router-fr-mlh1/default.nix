@@ -110,6 +110,19 @@
 
   systemd.network = {
     networks = {
+      "30-dummy" = {
+        matchConfig = {
+          Name = "dummy0";
+        };
+        addresses = [
+          {
+            Address = "191.96.88.64/32";
+          }
+          {
+            Address = "2a0c:b641:891:ffff::1/128";
+          }
+        ];
+      };
       "30-management" = {
         matchConfig = {
           PermanentMACAddress = "bc:24:11:79:d9:c1";
@@ -151,6 +164,12 @@
       };
     };
     netdevs = {
+      "30-dummy" = {
+        netdevConfig = {
+          Kind = "dummy";
+          Name = "dummy0";
+        };
+      };
       "30-peer-fr-mlh1" = {
         netdevConfig = {
           Kind = "vlan";
