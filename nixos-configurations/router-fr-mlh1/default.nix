@@ -92,7 +92,7 @@
 
   networking = {
     useNetworkd = true;
-    hostName = "router";
+    hostName = "router-fr-mlh1";
     domain = "tekitup.fr";
     networkmanager.enable = false;
     enableIPv6 = true;
