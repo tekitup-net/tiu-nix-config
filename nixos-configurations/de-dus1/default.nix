@@ -146,7 +146,7 @@
       interfaces = {
         "wg_fr_mlh1" = {
           allowedIPsAsRoutes = true;
-          dynamicEndpointRefreshSeconds = 3600;
+          # dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
             "169.254.1.1/30"
@@ -157,7 +157,7 @@
                 "169.254.1.2/32"
               ];
               name = "fr-mlh1.tekitup.fr";
-              # endpoint = "[2001:861:4f44:cde0::10]:30000";
+              endpoint = "[2001:861:4f46:24b0::17]:29035";
               persistentKeepalive = 25;
               publicKey = "Kwgu/cKjcGLCdzdpbrkl5E/7oXBjmm5t1eTY78LrRkw=";
             }

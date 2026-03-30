@@ -148,7 +148,7 @@
       interfaces = {
         "wg_de_dus1" = {
           allowedIPsAsRoutes = false;
-          dynamicEndpointRefreshSeconds = 3600;
+          # dynamicEndpointRefreshSeconds = 3600;
           listenPort = 29035;
           ips = [
             "169.254.1.2/30"
@@ -159,7 +159,7 @@
                 "169.254.1.1/32"
               ];
               name = "de-dus1.tekitup.fr";
-              endpoint = "de-dus1.al68infra.fr:29035";
+              endpoint = "[2a0c:b640:10::203]:29035";
               persistentKeepalive = 25;
               publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
             }
