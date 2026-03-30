@@ -164,6 +164,16 @@
             Address = "fe80::200:1/64";
           }
         ];
+        routes = [
+          {
+            Gateway = "169.254.1.2";
+            Destination = "191.96.88.64/26";
+          }
+          {
+            Gateway = "fe80::200:2";
+            Destination = "2a0c:b641:891::/48";
+          }
+        ];
       };
     };
     netdevs = {
