@@ -140,7 +140,7 @@
           Kind = "!vlan";
         };
         networkConfig = {
-          VLAN = [ "peer_fr_mlh1" "opnsense_wan" ];
+          VLAN = [ "peer_fr_mlh1" "opnsense_wan" "vm_191_126" ];
         };
       };
       "30-peer-fr-mlh1" = {
@@ -150,6 +150,23 @@
         addresses = [
           {
             Address = "fe80::110:2/64";
+          }
+        ];
+      };
+      "30-vm-191-126" = {
+        matchConfig = {
+          Name = "vm_191_126";
+        };
+        addresses = [
+          {
+            Address = "169.254.1.9/32";
+          }
+        ];
+        routes = [
+          {
+            Destination = "191.96.88.126/32";
+            Gateway = "191.96.88.126";
+            GatewayOnLink = true;
           }
         ];
       };
@@ -200,6 +217,15 @@
         };
         vlanConfig = {
           Id = 200;
+        };
+      };
+      "30-vm-191-126" = {
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "vm_191_126";
+        };
+        vlanConfig = {
+          Id = 201;
         };
       };
     };
