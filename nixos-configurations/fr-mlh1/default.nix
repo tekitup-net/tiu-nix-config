@@ -15,6 +15,7 @@
     inputs.srvos.nixosModules.mixins-nix-experimental
     inputs.srvos.nixosModules.mixins-trusted-nix-caches
     inputs.self.nixosModules.impermanence
+    inputs.self.nixosModules.shell
     inputs.comin.nixosModules.comin
   ];
   hardware.facter.reportPath = ./facter.json;
