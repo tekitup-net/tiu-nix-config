@@ -213,7 +213,7 @@
         }
       ];
     };
-    "30-locix-dux" = {
+    "30-locix-dus" = {
       matchConfig = {
         PermanentMACAddress = "bc:24:11:29:c6:a4";
       };
