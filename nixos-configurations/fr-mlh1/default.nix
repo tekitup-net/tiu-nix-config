@@ -31,7 +31,7 @@ let
         mark = "0x200100";
         classId = "1:20";
         rate = "50mbit";
-        priority = 0;
+        priority = 1;
         quantumBytes = 1514;
         filterPriority = 20;
       }
@@ -41,7 +41,7 @@ let
         mark = "0x200101";
         classId = "1:30";
         rate = "50mbit";
-        priority = 0;
+        priority = 1;
         quantumBytes = 1514;
         filterPriority = 30;
       }
@@ -64,17 +64,17 @@ let
   ++ peerInterfaces;
 
   setupHtb =
-    dev: rate:
+    dev: rate: extra_cake:
     ''
       tc qdisc del dev ${lib.escapeShellArg dev} root 2>/dev/null || true
       tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: htb default ff
       tc class add dev ${lib.escapeShellArg dev} parent 1: classid 1:1 htb rate ${rate} ceil ${rate}
       tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid 1:ff htb rate ${trafficShaping.defaultRate} ceil ${rate} prio 7
-      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff cake diffserv4 triple-isolate
+      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff cake diffserv4 triple-isolate ${shellArgs extra_cake}
     ''
     + lib.concatMapStringsSep "\n" (peer: ''
       tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid ${peer.classId} htb rate ${peer.rate} ceil ${rate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
-      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} cake diffserv4 triple-isolate
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} cake diffserv4 triple-isolate ${shellArgs extra_cake}
     '') trafficShaping.peers;
 
   vlanTxFilters = lib.concatMapStringsSep "\n" (peer: ''
@@ -573,11 +573,17 @@ in
 
       ${trafficShapingCleanup}
 
-      ${setupHtb trafficShaping.peerIngressIfb trafficShaping.aggregateRate}
+      ${setupHtb trafficShaping.peerIngressIfb trafficShaping.aggregateRate [
+        "overhead"
+        "104"
+      ]}
       ${ifbRxFilters}
       ${vlanIngressRedirects}
 
-      ${setupHtb trafficShaping.peerTrunkInterface trafficShaping.aggregateRate}
+      ${setupHtb trafficShaping.peerTrunkInterface trafficShaping.aggregateRate [
+        "ethernet"
+        "ether-vlan"
+      ]}
       ${vlanTxFilters}
     '';
     preStop = trafficShapingCleanup;
