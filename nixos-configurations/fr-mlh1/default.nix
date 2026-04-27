@@ -5,6 +5,103 @@
   lib,
   ...
 }:
+let
+  trafficShaping = {
+    # Shape customer traffic before it can fill the GRE/WireGuard path.
+    # Peer quantums follow the same 2:1:1 ratio as the base allocations, so
+    # borrowed bandwidth is shared proportionally instead of by strict priority.
+    aggregateRate = "400mbit";
+    defaultRate = "1kbit";
+    peerTrunkInterface = "ens20";
+    peerIngressIfb = "ifb_peer_rx";
+    peers = [
+      {
+        interface = "peer_tekitup";
+        vlanId = 110;
+        mark = "0x200110";
+        classId = "1:10";
+        rate = "100mbit";
+        priority = 0;
+        quantumBytes = 3028;
+        filterPriority = 10;
+      }
+      {
+        interface = "peer_bentgnu";
+        vlanId = 100;
+        mark = "0x200100";
+        classId = "1:20";
+        rate = "50mbit";
+        priority = 0;
+        quantumBytes = 1514;
+        filterPriority = 20;
+      }
+      {
+        interface = "peer_chrydel";
+        vlanId = 101;
+        mark = "0x200101";
+        classId = "1:30";
+        rate = "50mbit";
+        priority = 0;
+        quantumBytes = 1514;
+        filterPriority = 30;
+      }
+    ];
+  };
+
+  shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
+  peerInterfaces = map (peer: peer.interface) trafficShaping.peers;
+  requiredTrafficShapingInterfaces = [
+    trafficShaping.peerTrunkInterface
+    trafficShaping.peerIngressIfb
+  ]
+  ++ peerInterfaces;
+
+  setupHtb =
+    dev: rate:
+    ''
+      tc qdisc del dev ${lib.escapeShellArg dev} root 2>/dev/null || true
+      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: htb default ff
+      tc class add dev ${lib.escapeShellArg dev} parent 1: classid 1:1 htb rate ${rate} ceil ${rate}
+      tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid 1:ff htb rate ${trafficShaping.defaultRate} ceil ${rate} prio 7
+      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff fq_codel
+    ''
+    + lib.concatMapStringsSep "\n" (peer: ''
+      tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid ${peer.classId} htb rate ${peer.rate} ceil ${rate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} fq_codel
+    '') trafficShaping.peers;
+
+  vlanTxFilters = lib.concatMapStringsSep "\n" (peer: ''
+    tc filter add dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} parent 1: protocol 802.1Q prio ${toString peer.filterPriority} flower vlan_id ${toString peer.vlanId} classid ${peer.classId}
+  '') trafficShaping.peers;
+
+  ifbRxFilters = lib.concatMapStringsSep "\n" (peer: ''
+    tc filter add dev ${lib.escapeShellArg trafficShaping.peerIngressIfb} parent 1: protocol all prio ${toString peer.filterPriority} handle ${peer.mark}/0xffffffff fw classid ${peer.classId}
+  '') trafficShaping.peers;
+
+  vlanIngressRedirects = lib.concatMapStringsSep "\n" (peer: ''
+    tc qdisc del dev ${lib.escapeShellArg peer.interface} clsact 2>/dev/null || true
+    tc qdisc add dev ${lib.escapeShellArg peer.interface} clsact
+    tc filter add dev ${lib.escapeShellArg peer.interface} ingress matchall \
+      action skbedit mark ${peer.mark}/0xffffffff pipe \
+      action mirred egress redirect dev ${lib.escapeShellArg trafficShaping.peerIngressIfb}
+  '') trafficShaping.peers;
+
+  trafficShapingCleanup = ''
+    for dev in ${shellArgs peerInterfaces}; do
+      if [ -e "/sys/class/net/$dev" ]; then
+        tc qdisc del dev "$dev" clsact 2>/dev/null || true
+      fi
+    done
+
+    if [ -e ${lib.escapeShellArg "/sys/class/net/${trafficShaping.peerTrunkInterface}"} ]; then
+      tc qdisc del dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} root 2>/dev/null || true
+    fi
+
+    if [ -e ${lib.escapeShellArg "/sys/class/net/${trafficShaping.peerIngressIfb}"} ]; then
+      tc qdisc del dev ${lib.escapeShellArg trafficShaping.peerIngressIfb} root 2>/dev/null || true
+    fi
+  '';
+in
 {
   imports = [
     inputs.sops-nix.nixosModules.sops
@@ -60,6 +157,7 @@
 
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
+  boot.kernelModules = [ "ifb" ];
   boot.kernel.sysctl = {
     "net.core.rmem_max" = 16777216;
     "net.core.rmem_default" = 16777216;
@@ -320,6 +418,13 @@
           Multicast = "yes";
         };
       };
+      "30-ifb-peer-rx" = {
+        matchConfig.Name = trafficShaping.peerIngressIfb;
+        linkConfig = {
+          ActivationPolicy = "always-up";
+          RequiredForOnline = "no";
+        };
+      };
       "40-wg_de_dus1" = {
         matchConfig.Name = "wg_de_dus1";
         networkConfig = {
@@ -377,6 +482,13 @@
           Id = 101;
         };
       };
+      "30-ifb-peer-rx" = {
+        netdevConfig = {
+          Kind = "ifb";
+          Name = trafficShaping.peerIngressIfb;
+          Description = "Ingress shaping concentrator for customer VLANs";
+        };
+      };
     };
 
     config = {
@@ -409,6 +521,44 @@
       config = builtins.readFile ./bird.conf;
       # package = pkgs.bird2;
     };
+  };
+
+  systemd.services.fr-mlh1-traffic-shaping = {
+    description = "Traffic shaping for fr-mlh1 customer VLANs";
+    after = [ "systemd-networkd.service" ];
+    wants = [ "systemd-networkd.service" ];
+    wantedBy = [ "multi-user.target" ];
+    path = [
+      pkgs.iproute2
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      set -euo pipefail
+
+      for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
+        for _ in $(seq 1 30); do
+          [ -e "/sys/class/net/$dev" ] && break
+          sleep 1
+        done
+        [ -e "/sys/class/net/$dev" ] || {
+          echo "Required traffic-shaping interface $dev did not appear" >&2
+          exit 1
+        }
+      done
+
+      ${trafficShapingCleanup}
+
+      ${setupHtb trafficShaping.peerIngressIfb trafficShaping.aggregateRate}
+      ${ifbRxFilters}
+      ${vlanIngressRedirects}
+
+      ${setupHtb trafficShaping.peerTrunkInterface trafficShaping.aggregateRate}
+      ${vlanTxFilters}
+    '';
+    preStop = trafficShapingCleanup;
   };
 
   system.stateVersion = "25.11"; # Did you read the comment?
