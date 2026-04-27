@@ -48,6 +48,13 @@ let
     ];
   };
 
+  mssClamping = rec {
+    # 1500 outer MTU - IPv6 - UDP - WireGuard - IPv4 - GRE.
+    grePayloadMtu = 1500 - 40 - 8 - 32 - 20 - 4;
+    ipv4Mss = grePayloadMtu - 20 - 20;
+    ipv6Mss = grePayloadMtu - 40 - 20;
+  };
+
   shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
   peerInterfaces = map (peer: peer.interface) trafficShaping.peers;
   requiredTrafficShapingInterfaces = [
@@ -197,7 +204,22 @@ in
     domain = "tekitup.fr";
     networkmanager.enable = false;
     enableIPv6 = true;
-    nftables.enable = true;
+    nftables = {
+      enable = true;
+      tables."mss-clamp" = {
+        family = "inet";
+        content = ''
+          chain forward {
+            type filter hook forward priority mangle; policy accept;
+
+            iifname "gre_de_dus1" meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString mssClamping.ipv4Mss} tcp option maxseg size set ${toString mssClamping.ipv4Mss}
+            oifname "gre_de_dus1" meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString mssClamping.ipv4Mss} tcp option maxseg size set ${toString mssClamping.ipv4Mss}
+            iifname "gre_de_dus1" meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString mssClamping.ipv6Mss} tcp option maxseg size set ${toString mssClamping.ipv6Mss}
+            oifname "gre_de_dus1" meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString mssClamping.ipv6Mss} tcp option maxseg size set ${toString mssClamping.ipv6Mss}
+          }
+        '';
+      };
+    };
     useDHCP = false;
     firewall = {
       rejectPackets = true;
