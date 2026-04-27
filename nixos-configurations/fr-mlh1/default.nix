@@ -160,7 +160,7 @@
                 "169.254.1.1/32"
               ];
               name = "de-dus1.tekitup.fr";
-              endpoint = "[2a0c:b640:10::203]:29035";
+              endpoint = "[2a0c:b641:870::31]:29035";
               persistentKeepalive = 25;
               publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
             }
