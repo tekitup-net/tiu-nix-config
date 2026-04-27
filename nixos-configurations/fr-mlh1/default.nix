@@ -70,11 +70,11 @@ let
       tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: htb default ff
       tc class add dev ${lib.escapeShellArg dev} parent 1: classid 1:1 htb rate ${rate} ceil ${rate}
       tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid 1:ff htb rate ${trafficShaping.defaultRate} ceil ${rate} prio 7
-      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff fq_codel
+      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff cake diffserv4 triple-isolate
     ''
     + lib.concatMapStringsSep "\n" (peer: ''
       tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid ${peer.classId} htb rate ${peer.rate} ceil ${rate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
-      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} fq_codel
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} cake diffserv4 triple-isolate
     '') trafficShaping.peers;
 
   vlanTxFilters = lib.concatMapStringsSep "\n" (peer: ''
