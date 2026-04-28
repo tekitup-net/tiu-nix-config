@@ -425,7 +425,7 @@ in
   };
 
   systemd.services.de-dus1-traffic-shaping = {
-    enable = false;
+    enable = true;
     description = "Tunnel egress traffic shaping for de-dus1";
     after = [ "systemd-networkd.service" ];
     wants = [ "systemd-networkd.service" ];
