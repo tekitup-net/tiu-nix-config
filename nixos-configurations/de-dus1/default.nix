@@ -306,15 +306,9 @@ in
         }
         {
           Gateway = "2a0c:b641:870::ffff";
-          Table = "wan";
           PreferredSource = "2a0c:b641:870::31";
-        }
-      ];
-      routingPolicyRules = [
-        {
-          FirewallMark = 65537;
-          Table = "wan";
-          Family = "ipv6";
+          Metric = 5;
+          Destination = "2001:861:4f46:24b0::17/128";
         }
       ];
       networkConfig = {
@@ -424,12 +418,10 @@ in
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
     };
-    routeTables = {
-      wan = 106686;
-    };
   };
 
   systemd.services.de-dus1-traffic-shaping = {
+    enable = false;
     description = "Tunnel egress traffic shaping for de-dus1";
     after = [ "systemd-networkd.service" ];
     wants = [ "systemd-networkd.service" ];

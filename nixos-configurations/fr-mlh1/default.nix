@@ -357,21 +357,10 @@ in
             PreferredSource = "2001:861:4f46:24b0::17";
           }
           {
-            Gateway = "10.66.86.254";
-            Table = "wan";
-            PreferredSource = "10.66.86.17";
-          }
-          {
             Gateway = "fe80::4615:24ff:fe1c:3554";
-            Table = "wan";
             PreferredSource = "2001:861:4f46:24b0::17";
-          }
-        ];
-        routingPolicyRules = [
-          {
-            FirewallMark = 65537;
-            Table = "wan";
-            Family = "both";
+            Metric = 5;
+            Destination = "2a0c:b641:870::31/128";
           }
         ];
         networkConfig = {
@@ -531,9 +520,6 @@ in
         ManageForeignRoutingPolicyRules = false;
         ManageForeignNextHops = false;
       };
-      routeTables = {
-        wan = 106686;
-      };
     };
   };
 
@@ -556,6 +542,7 @@ in
   };
 
   systemd.services.fr-mlh1-traffic-shaping = {
+    enable = false;
     description = "Tunnel and customer egress traffic shaping for fr-mlh1";
     after = [ "systemd-networkd.service" ];
     wants = [ "systemd-networkd.service" ];
