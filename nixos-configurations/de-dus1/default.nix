@@ -74,18 +74,21 @@ let
   ];
 
   htbClassId = handle: classMinor: "${handle}:${classMinor}";
+  localLeafQdisc = "cake diffserv4 triple-isolate overhead 72";
+  # CAKE/fq_codel as HTB leaves can leak dropped SKBs on affected kernels.
+  peerLeafQdisc = "pfifo limit 1000";
 
   setupPeerHtb =
-    dev: handle: attachment: extraCake:
+    dev: handle: attachment:
     ''
       tc qdisc add dev ${lib.escapeShellArg dev} ${attachment} handle ${handle}: htb default ff
       tc class add dev ${lib.escapeShellArg dev} parent ${handle}: classid ${handle}:1 htb rate ${trafficShaping.aggregateRate} ceil ${trafficShaping.aggregateRate}
       tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle "ff"} htb rate ${trafficShaping.defaultRate} ceil ${trafficShaping.aggregateRate} prio 7
-      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle "ff"} cake diffserv4 triple-isolate ${shellArgs extraCake}
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle "ff"} ${peerLeafQdisc}
     ''
     + lib.concatMapStringsSep "\n" (peer: ''
       tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle peer.classMinor} htb rate ${peer.rate} ceil ${trafficShaping.aggregateRate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
-      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} cake diffserv4 triple-isolate ${shellArgs extraCake}
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} ${peerLeafQdisc}
     '') trafficShaping.peers;
 
   localPriorityFilters = dev: ''
@@ -112,10 +115,10 @@ let
       ''
     ) trafficShaping.tunnelPrefixFilters;
 
-  setupTunnelShaping = dev: ipKey: extraCake: ''
+  setupTunnelShaping = dev: ipKey: ''
     tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-    tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
-    ${setupPeerHtb dev "10" "parent 1:2" extraCake}
+    tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 ${localLeafQdisc}
+    ${setupPeerHtb dev "10" "parent 1:2"}
     ${localPriorityFilters dev}
     ${tunnelPrefixFilters dev ipKey}
   '';
@@ -450,10 +453,7 @@ in
 
       ${trafficShapingCleanup}
 
-      ${setupTunnelShaping trafficShaping.tunnelInterface "dst_ip" [
-        "overhead"
-        "72"
-      ]}
+      ${setupTunnelShaping trafficShaping.tunnelInterface "dst_ip"}
     '';
     preStop = trafficShapingCleanup;
   };
