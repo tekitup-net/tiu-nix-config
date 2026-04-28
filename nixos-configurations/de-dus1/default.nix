@@ -295,6 +295,7 @@ in
             }
           ];
           privateKeyFile = config.sops.secrets.wg_key.path;
+          fwMark = "0x10001";
         };
       };
     };
@@ -341,6 +342,18 @@ in
         {
           Gateway = "2a0c:b641:870::ffff";
           Metric = 2147483647;
+        }
+        {
+          Gateway = "2a0c:b641:870::ffff";
+          Table = "wan";
+          PreferredSource = "2a0c:b641:870::31";
+        }
+      ];
+      routingPolicyRules = [
+        {
+          FirewallMark = 65537;
+          Table = "wan";
+          Family = "ipv6";
         }
       ];
     };
@@ -421,6 +434,9 @@ in
       IPv4Forwarding = true;
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
+    };
+    routeTables = {
+      wan = 106686;
     };
   };
 
