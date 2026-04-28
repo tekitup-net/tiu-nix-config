@@ -93,10 +93,10 @@ let
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 101 flower src_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 102 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 103 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 104 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
   '';
 
   tunnelPrefixFilters =
@@ -105,9 +105,10 @@ let
       filter:
       let
         protocol = if filter.family == "ipv4" then "ip" else "ipv6";
+        priority = filter.priority + (if filter.family == "ipv4" then 0 else 100);
       in
       ''
-        tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString filter.priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
+        tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
       ''
     ) trafficShaping.tunnelPrefixFilters;
 
