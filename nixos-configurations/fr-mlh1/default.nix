@@ -7,43 +7,73 @@
 }:
 let
   trafficShaping = {
-    # Shape customer traffic before it can fill the GRE/WireGuard path.
-    # Peer quantums follow the same 2:1:1 ratio as the base allocations, so
-    # borrowed bandwidth is shared proportionally instead of by strict priority.
     aggregateRate = "400mbit";
     defaultRate = "1kbit";
+    tunnelInterface = "gre_de_dus1";
     peerTrunkInterface = "ens20";
-    peerIngressIfb = "ifb_peer_rx";
+    localIPv4 = "191.96.88.2/32";
+    localIPv6 = "2a0c:b641:890:ffff::2/128";
+    linkLocalIPv4 = "169.254.0.0/16";
+    linkLocalIPv6 = "fe80::/10";
     peers = [
       {
         interface = "peer_tekitup";
         vlanId = 110;
-        mark = "0x200110";
-        classId = "1:10";
+        classMinor = "10";
         rate = "100mbit";
         priority = 0;
         quantumBytes = 3028;
-        filterPriority = 10;
+        vlanFilterPriority = 10;
       }
       {
         interface = "peer_bentgnu";
         vlanId = 100;
-        mark = "0x200100";
-        classId = "1:20";
+        classMinor = "20";
         rate = "50mbit";
         priority = 1;
         quantumBytes = 1514;
-        filterPriority = 20;
+        vlanFilterPriority = 20;
       }
       {
         interface = "peer_chrydel";
         vlanId = 101;
-        mark = "0x200101";
-        classId = "1:30";
+        classMinor = "30";
         rate = "50mbit";
         priority = 1;
         quantumBytes = 1514;
-        filterPriority = 30;
+        vlanFilterPriority = 30;
+      }
+    ];
+    tunnelPrefixFilters = [
+      {
+        family = "ipv4";
+        prefix = "191.96.88.16/32";
+        classMinor = "20";
+        priority = 10;
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:89b::/48";
+        classMinor = "20";
+        priority = 20;
+      }
+      {
+        family = "ipv4";
+        prefix = "191.96.88.128/25";
+        classMinor = "30";
+        priority = 30;
+      }
+      {
+        family = "ipv4";
+        prefix = "191.96.88.0/25";
+        classMinor = "10";
+        priority = 40;
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:891::/48";
+        classMinor = "10";
+        priority = 50;
       }
     ];
   };
@@ -56,57 +86,75 @@ let
   };
 
   shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
-  peerInterfaces = map (peer: peer.interface) trafficShaping.peers;
   requiredTrafficShapingInterfaces = [
     trafficShaping.peerTrunkInterface
-    trafficShaping.peerIngressIfb
-  ]
-  ++ peerInterfaces;
+    trafficShaping.tunnelInterface
+  ];
 
-  setupHtb =
-    dev: rate: extra_cake:
+  htbClassId = handle: classMinor: "${handle}:${classMinor}";
+
+  setupPeerHtb =
+    dev: handle: attachment: extraCake:
     ''
-      tc qdisc del dev ${lib.escapeShellArg dev} root 2>/dev/null || true
-      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: htb default ff
-      tc class add dev ${lib.escapeShellArg dev} parent 1: classid 1:1 htb rate ${rate} ceil ${rate}
-      tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid 1:ff htb rate ${trafficShaping.defaultRate} ceil ${rate} prio 7
-      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:ff cake diffserv4 triple-isolate ${shellArgs extra_cake}
+      tc qdisc add dev ${lib.escapeShellArg dev} ${attachment} handle ${handle}: htb default ff
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}: classid ${handle}:1 htb rate ${trafficShaping.aggregateRate} ceil ${trafficShaping.aggregateRate}
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle "ff"} htb rate ${trafficShaping.defaultRate} ceil ${trafficShaping.aggregateRate} prio 7
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle "ff"} cake diffserv4 triple-isolate ${shellArgs extraCake}
     ''
     + lib.concatMapStringsSep "\n" (peer: ''
-      tc class add dev ${lib.escapeShellArg dev} parent 1:1 classid ${peer.classId} htb rate ${peer.rate} ceil ${rate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
-      tc qdisc add dev ${lib.escapeShellArg dev} parent ${peer.classId} cake diffserv4 triple-isolate ${shellArgs extra_cake}
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle peer.classMinor} htb rate ${peer.rate} ceil ${trafficShaping.aggregateRate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} cake diffserv4 triple-isolate ${shellArgs extraCake}
     '') trafficShaping.peers;
 
   vlanTxFilters = lib.concatMapStringsSep "\n" (peer: ''
-    tc filter add dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} parent 1: protocol 802.1Q prio ${toString peer.filterPriority} flower vlan_id ${toString peer.vlanId} classid ${peer.classId}
+    tc filter add dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} parent 1: protocol 802.1Q prio ${toString peer.vlanFilterPriority} flower vlan_id ${toString peer.vlanId} classid ${htbClassId "1" peer.classMinor}
   '') trafficShaping.peers;
 
-  ifbRxFilters = lib.concatMapStringsSep "\n" (peer: ''
-    tc filter add dev ${lib.escapeShellArg trafficShaping.peerIngressIfb} parent 1: protocol all prio ${toString peer.filterPriority} handle ${peer.mark}/0xffffffff fw classid ${peer.classId}
-  '') trafficShaping.peers;
+  localPriorityFilters =
+    dev:
+    ''
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    '';
 
-  vlanIngressRedirects = lib.concatMapStringsSep "\n" (peer: ''
-    tc qdisc del dev ${lib.escapeShellArg peer.interface} clsact 2>/dev/null || true
-    tc qdisc add dev ${lib.escapeShellArg peer.interface} clsact
-    tc filter add dev ${lib.escapeShellArg peer.interface} ingress matchall \
-      action skbedit mark ${peer.mark}/0xffffffff pipe \
-      action mirred egress redirect dev ${lib.escapeShellArg trafficShaping.peerIngressIfb}
-  '') trafficShaping.peers;
+  tunnelPrefixFilters =
+    dev: ipKey:
+    lib.concatMapStringsSep "\n" (
+      filter:
+      let
+        protocol =
+          if filter.family == "ipv4" then
+            "ip"
+          else
+            "ipv6";
+      in
+      ''
+        tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString filter.priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
+      ''
+    ) trafficShaping.tunnelPrefixFilters;
+
+  setupTunnelShaping =
+    dev: ipKey: extraCake:
+    ''
+      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
+      ${setupPeerHtb dev "10" "parent 1:2" extraCake}
+      ${localPriorityFilters dev}
+      ${tunnelPrefixFilters dev ipKey}
+    '';
 
   trafficShapingCleanup = ''
-    for dev in ${shellArgs peerInterfaces}; do
+    for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
       if [ -e "/sys/class/net/$dev" ]; then
-        tc qdisc del dev "$dev" clsact 2>/dev/null || true
+        tc qdisc del dev "$dev" root 2>/dev/null || true
       fi
     done
-
-    if [ -e ${lib.escapeShellArg "/sys/class/net/${trafficShaping.peerTrunkInterface}"} ]; then
-      tc qdisc del dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} root 2>/dev/null || true
-    fi
-
-    if [ -e ${lib.escapeShellArg "/sys/class/net/${trafficShaping.peerIngressIfb}"} ]; then
-      tc qdisc del dev ${lib.escapeShellArg trafficShaping.peerIngressIfb} root 2>/dev/null || true
-    fi
   '';
 in
 {
@@ -164,7 +212,6 @@ in
 
   boot.initrd.systemd.enable = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
-  boot.kernelModules = [ "ifb" ];
   boot.kernel.sysctl = {
     "net.core.rmem_max" = 16777216;
     "net.core.rmem_default" = 16777216;
@@ -440,13 +487,6 @@ in
           Multicast = "yes";
         };
       };
-      "30-ifb-peer-rx" = {
-        matchConfig.Name = trafficShaping.peerIngressIfb;
-        linkConfig = {
-          ActivationPolicy = "always-up";
-          RequiredForOnline = "no";
-        };
-      };
       "40-wg_de_dus1" = {
         matchConfig.Name = "wg_de_dus1";
         networkConfig = {
@@ -504,13 +544,6 @@ in
           Id = 101;
         };
       };
-      "30-ifb-peer-rx" = {
-        netdevConfig = {
-          Kind = "ifb";
-          Name = trafficShaping.peerIngressIfb;
-          Description = "Ingress shaping concentrator for customer VLANs";
-        };
-      };
     };
 
     config = {
@@ -546,7 +579,7 @@ in
   };
 
   systemd.services.fr-mlh1-traffic-shaping = {
-    description = "Traffic shaping for fr-mlh1 customer VLANs";
+    description = "Tunnel and customer egress traffic shaping for fr-mlh1";
     after = [ "systemd-networkd.service" ];
     wants = [ "systemd-networkd.service" ];
     wantedBy = [ "multi-user.target" ];
@@ -573,14 +606,12 @@ in
 
       ${trafficShapingCleanup}
 
-      ${setupHtb trafficShaping.peerIngressIfb trafficShaping.aggregateRate [
+      ${setupTunnelShaping trafficShaping.tunnelInterface "src_ip" [
         "overhead"
         "104"
       ]}
-      ${ifbRxFilters}
-      ${vlanIngressRedirects}
 
-      ${setupHtb trafficShaping.peerTrunkInterface trafficShaping.aggregateRate [
+      ${setupPeerHtb trafficShaping.peerTrunkInterface "1" "root" [
         "ethernet"
         "ether-vlan"
       ]}

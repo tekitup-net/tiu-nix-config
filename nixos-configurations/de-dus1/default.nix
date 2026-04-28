@@ -2,8 +2,139 @@
   inputs,
   pkgs,
   config,
+  lib,
   ...
 }:
+let
+  trafficShaping = {
+    aggregateRate = "400mbit";
+    defaultRate = "1kbit";
+    tunnelInterface = "gre_fr_mlh1";
+    localIPv4 = "191.96.88.2/32";
+    localIPv6 = "2a0c:b641:890:ffff::2/128";
+    linkLocalIPv4 = "169.254.0.0/16";
+    linkLocalIPv6 = "fe80::/10";
+    peers = [
+      {
+        classMinor = "10";
+        rate = "100mbit";
+        priority = 0;
+        quantumBytes = 3028;
+      }
+      {
+        classMinor = "20";
+        rate = "50mbit";
+        priority = 1;
+        quantumBytes = 1514;
+      }
+      {
+        classMinor = "30";
+        rate = "50mbit";
+        priority = 1;
+        quantumBytes = 1514;
+      }
+    ];
+    tunnelPrefixFilters = [
+      {
+        family = "ipv4";
+        prefix = "191.96.88.16/32";
+        classMinor = "20";
+        priority = 10;
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:89b::/48";
+        classMinor = "20";
+        priority = 20;
+      }
+      {
+        family = "ipv4";
+        prefix = "191.96.88.128/25";
+        classMinor = "30";
+        priority = 30;
+      }
+      {
+        family = "ipv4";
+        prefix = "191.96.88.0/25";
+        classMinor = "10";
+        priority = 40;
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:891::/48";
+        classMinor = "10";
+        priority = 50;
+      }
+    ];
+  };
+
+  shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
+  requiredTrafficShapingInterfaces = [
+    trafficShaping.tunnelInterface
+  ];
+
+  htbClassId = handle: classMinor: "${handle}:${classMinor}";
+
+  setupPeerHtb =
+    dev: handle: attachment: extraCake:
+    ''
+      tc qdisc add dev ${lib.escapeShellArg dev} ${attachment} handle ${handle}: htb default ff
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}: classid ${handle}:1 htb rate ${trafficShaping.aggregateRate} ceil ${trafficShaping.aggregateRate}
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle "ff"} htb rate ${trafficShaping.defaultRate} ceil ${trafficShaping.aggregateRate} prio 7
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle "ff"} cake diffserv4 triple-isolate ${shellArgs extraCake}
+    ''
+    + lib.concatMapStringsSep "\n" (peer: ''
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle peer.classMinor} htb rate ${peer.rate} ceil ${trafficShaping.aggregateRate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
+      tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} cake diffserv4 triple-isolate ${shellArgs extraCake}
+    '') trafficShaping.peers;
+
+  localPriorityFilters =
+    dev:
+    ''
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    '';
+
+  tunnelPrefixFilters =
+    dev: ipKey:
+    lib.concatMapStringsSep "\n" (
+      filter:
+      let
+        protocol =
+          if filter.family == "ipv4" then
+            "ip"
+          else
+            "ipv6";
+      in
+      ''
+        tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString filter.priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
+      ''
+    ) trafficShaping.tunnelPrefixFilters;
+
+  setupTunnelShaping =
+    dev: ipKey: extraCake:
+    ''
+      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
+      ${setupPeerHtb dev "10" "parent 1:2" extraCake}
+      ${localPriorityFilters dev}
+      ${tunnelPrefixFilters dev ipKey}
+    '';
+
+  trafficShapingCleanup = ''
+    for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
+      if [ -e "/sys/class/net/$dev" ]; then
+        tc qdisc del dev "$dev" root 2>/dev/null || true
+      fi
+    done
+  '';
+in
 {
   imports = [
     inputs.sops-nix.nixosModules.sops
@@ -291,6 +422,42 @@
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
     };
+  };
+
+  systemd.services.de-dus1-traffic-shaping = {
+    description = "Tunnel egress traffic shaping for de-dus1";
+    after = [ "systemd-networkd.service" ];
+    wants = [ "systemd-networkd.service" ];
+    wantedBy = [ "multi-user.target" ];
+    path = [
+      pkgs.iproute2
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      set -euo pipefail
+
+      for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
+        for _ in $(seq 1 30); do
+          [ -e "/sys/class/net/$dev" ] && break
+          sleep 1
+        done
+        [ -e "/sys/class/net/$dev" ] || {
+          echo "Required traffic-shaping interface $dev did not appear" >&2
+          exit 1
+        }
+      done
+
+      ${trafficShapingCleanup}
+
+      ${setupTunnelShaping trafficShaping.tunnelInterface "dst_ip" [
+        "overhead"
+        "104"
+      ]}
+    '';
+    preStop = trafficShapingCleanup;
   };
 
   system.stateVersion = "25.11"; # Did you read the comment?
