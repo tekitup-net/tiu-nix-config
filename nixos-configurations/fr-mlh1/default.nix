@@ -9,6 +9,8 @@ let
   trafficShaping = {
     aggregateRate = "400mbit";
     defaultRate = "1kbit";
+    internetInterface = "ens19";
+    internetRate = "650mbit";
     tunnelInterface = "gre_de_dus1";
     peerTrunkInterface = "ens20";
     localIPv4 = "191.96.88.2/32";
@@ -87,6 +89,7 @@ let
 
   shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
   requiredTrafficShapingInterfaces = [
+    trafficShaping.internetInterface
     trafficShaping.peerTrunkInterface
     trafficShaping.tunnelInterface
   ];
@@ -110,44 +113,40 @@ let
     tc filter add dev ${lib.escapeShellArg trafficShaping.peerTrunkInterface} parent 1: protocol 802.1Q prio ${toString peer.vlanFilterPriority} flower vlan_id ${toString peer.vlanId} classid ${htbClassId "1" peer.classMinor}
   '') trafficShaping.peers;
 
-  localPriorityFilters =
-    dev:
-    ''
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
-    '';
+  localPriorityFilters = dev: ''
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+  '';
 
   tunnelPrefixFilters =
     dev: ipKey:
     lib.concatMapStringsSep "\n" (
       filter:
       let
-        protocol =
-          if filter.family == "ipv4" then
-            "ip"
-          else
-            "ipv6";
+        protocol = if filter.family == "ipv4" then "ip" else "ipv6";
       in
       ''
         tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString filter.priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
       ''
     ) trafficShaping.tunnelPrefixFilters;
 
-  setupTunnelShaping =
-    dev: ipKey: extraCake:
-    ''
-      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
-      ${setupPeerHtb dev "10" "parent 1:2" extraCake}
-      ${localPriorityFilters dev}
-      ${tunnelPrefixFilters dev ipKey}
-    '';
+  setupTunnelShaping = dev: ipKey: extraCake: ''
+    tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+    tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
+    ${setupPeerHtb dev "10" "parent 1:2" extraCake}
+    ${localPriorityFilters dev}
+    ${tunnelPrefixFilters dev ipKey}
+  '';
+
+  setupInterfaceSmoothing = dev: rate: ''
+    tc qdisc add dev ${lib.escapeShellArg dev} root cake bandwidth ${rate} besteffort flowblind ethernet
+  '';
 
   trafficShapingCleanup = ''
     for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
@@ -605,6 +604,8 @@ in
       done
 
       ${trafficShapingCleanup}
+
+      ${setupInterfaceSmoothing trafficShaping.internetInterface trafficShaping.internetRate}
 
       ${setupTunnelShaping trafficShaping.tunnelInterface "src_ip" [
         "overhead"
