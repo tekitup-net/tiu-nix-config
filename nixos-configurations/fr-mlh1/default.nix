@@ -10,7 +10,7 @@ let
     aggregateRate = "400mbit";
     defaultRate = "1kbit";
     internetInterface = "ens19";
-    internetRate = "650mbit";
+    internetRate = "700mbit";
     tunnelInterface = "gre_de_dus1";
     peerTrunkInterface = "ens20";
     localIPv4 = "191.96.88.2/32";
@@ -81,8 +81,8 @@ let
   };
 
   mssClamping = rec {
-    # 1500 outer MTU - IPv6 - UDP - WireGuard - IPv4 - GRE.
-    grePayloadMtu = 1500 - 40 - 8 - 32 - 20 - 4;
+    # 1500 outer MTU - IPv6 - UDP - IPv4 - GRE.
+    grePayloadMtu = 1500 - 40 - 8 - 20 - 4;
     ipv4Mss = grePayloadMtu - 20 - 20;
     ipv6Mss = grePayloadMtu - 40 - 20;
   };
@@ -175,9 +175,6 @@ in
     defaultSopsFile = ../../secrets/common.yaml;
     secrets = {
       ssh_host_key = {
-        sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
-      };
-      wg_key = {
         sopsFile = ../../secrets/fr-mlh1/secrets.yaml;
       };
       passwd_alarsan68 = {
@@ -274,7 +271,7 @@ in
         3784 # eBFD
         4784 # iBFD
         6696 # Babel
-        29035 # wg_de_dus1
+        29035 # ip6tnl_de_dus1
       ];
       allowedTCPPorts = [
         179 # BGP
@@ -310,56 +307,6 @@ in
     #     useDHCP = false;
     #   };
     # };
-    wireguard = {
-      enable = true;
-      interfaces = {
-        "wg_de_dus1" = {
-          allowedIPsAsRoutes = false;
-          # dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 29035;
-          ips = [
-            "169.254.1.2/30"
-          ];
-          peers = [
-            {
-              allowedIPs = [
-                "169.254.1.1/32"
-              ];
-              name = "de-dus1.tekitup.fr";
-              endpoint = "[2a0c:b641:870::31]:29035";
-              persistentKeepalive = 25;
-              publicKey = "EkJ9etbe26sVE3MLeruogUpe8tyt6h9FPo/OK7RZGGE=";
-            }
-          ];
-          privateKeyFile = config.sops.secrets.wg_key.path;
-          fwMark = "0x10001";
-        };
-        # "wg-tekitup" = {
-        #   allowedIPsAsRoutes = true;
-        #   dynamicEndpointRefreshSeconds = 3600;
-        #   listenPort = 30001;
-        #
-        #   ips = [
-        #     "fe80:1234:5678::1/64"
-        #   ];
-        #   peers = [
-        #     {
-        #       allowedIPs = [
-        #         "2a0c:b641:891::/48"
-        #         "2a0c:b641:89b::/48"
-        #         "fe80:1234:5678::2/128"
-        #       ];
-        #       name = "FW-MUL-TIU-OPNSENSE";
-        #       endpoint = "[2001:861:4f46:24b0:be24:11ff:fe61:3589]:30001";
-        #       persistentKeepalive = 25;
-        #       publicKey = "vEY6DnZ9mMjzbxDgWTnsUmeN15kEyUQiuMvpzafB7iw=";
-        #     }
-        #   ];
-        #   privateKeyFile = config.sops.secrets.wg_key.path;
-        # };
-      };
-    };
-
   };
   systemd.network = {
     networks = {
@@ -407,6 +354,7 @@ in
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
             Metric = 2147483647;
+            PreferredSource = "2001:861:4f46:24b0::17";
           }
           {
             Gateway = "10.66.86.254";
@@ -416,6 +364,7 @@ in
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
             Table = "wan";
+            PreferredSource = "2001:861:4f46:24b0::17";
           }
         ];
         routingPolicyRules = [
@@ -425,6 +374,11 @@ in
             Family = "both";
           }
         ];
+        networkConfig = {
+          Tunnel = [
+            "ip6tnl_de_dus1"
+          ];
+        };
       };
       "30-peering" = {
         matchConfig = {
@@ -486,8 +440,18 @@ in
           Multicast = "yes";
         };
       };
-      "40-wg_de_dus1" = {
-        matchConfig.Name = "wg_de_dus1";
+      "30-ip6tnl-de-dus1" = {
+        matchConfig = {
+          Name = "ip6tnl_de_dus1";
+        };
+        addresses = [
+          {
+            Address = "169.254.1.2/30";
+          }
+        ];
+        linkConfig = {
+          MTUBytes = 1452;
+        };
         networkConfig = {
           Tunnel = [
             "gre_de_dus1"
@@ -514,6 +478,20 @@ in
           Remote = "169.254.1.1";
           DiscoverPathMTU = false;
           IgnoreDontFragment = true;
+        };
+      };
+      "30-ip6tnl-de-dus1" = {
+        netdevConfig = {
+          Kind = "ip6tnl";
+          Name = "ip6tnl_de_dus1";
+          Description = "Outer IPv4 tunnel for GRE";
+        };
+        tunnelConfig = {
+          Mode = "ipip6";
+          Local = "2001:861:4f46:24b0::17";
+          Remote = "2a0c:b641:870::31";
+          FooOverUDP = true;
+          FOUDestinationPort = 29035;
         };
       };
       "30-peer-tekitup" = {
@@ -609,7 +587,7 @@ in
 
       ${setupTunnelShaping trafficShaping.tunnelInterface "src_ip" [
         "overhead"
-        "104"
+        "72"
       ]}
 
       ${setupPeerHtb trafficShaping.peerTrunkInterface "1" "root" [

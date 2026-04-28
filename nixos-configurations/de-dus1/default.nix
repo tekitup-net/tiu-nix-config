@@ -88,44 +88,36 @@ let
       tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} cake diffserv4 triple-isolate ${shellArgs extraCake}
     '') trafficShaping.peers;
 
-  localPriorityFilters =
-    dev:
-    ''
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
-      tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
-    '';
+  localPriorityFilters = dev: ''
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 1 flower src_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 2 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 3 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 4 flower dst_ip ${trafficShaping.linkLocalIPv6} classid 1:1
+  '';
 
   tunnelPrefixFilters =
     dev: ipKey:
     lib.concatMapStringsSep "\n" (
       filter:
       let
-        protocol =
-          if filter.family == "ipv4" then
-            "ip"
-          else
-            "ipv6";
+        protocol = if filter.family == "ipv4" then "ip" else "ipv6";
       in
       ''
         tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString filter.priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
       ''
     ) trafficShaping.tunnelPrefixFilters;
 
-  setupTunnelShaping =
-    dev: ipKey: extraCake:
-    ''
-      tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-      tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
-      ${setupPeerHtb dev "10" "parent 1:2" extraCake}
-      ${localPriorityFilters dev}
-      ${tunnelPrefixFilters dev ipKey}
-    '';
+  setupTunnelShaping = dev: ipKey: extraCake: ''
+    tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+    tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 cake diffserv4 triple-isolate ${shellArgs extraCake}
+    ${setupPeerHtb dev "10" "parent 1:2" extraCake}
+    ${localPriorityFilters dev}
+    ${tunnelPrefixFilters dev ipKey}
+  '';
 
   trafficShapingCleanup = ''
     for dev in ${shellArgs requiredTrafficShapingInterfaces}; do
@@ -154,9 +146,6 @@ in
     defaultSopsFile = ../../secrets/common.yaml;
     secrets = {
       ssh_host_key = {
-        sopsFile = ../../secrets/de-dus1/secrets.yaml;
-      };
-      wg_key = {
         sopsFile = ../../secrets/de-dus1/secrets.yaml;
       };
       passwd_alarsan68 = {
@@ -237,8 +226,7 @@ in
       allowedUDPPorts = [
         4784 # BFD
         6696 # Babel
-        29035 # wg_fr_mlh1
-        30001 # wg_tekitup
+        29035 # ip6tnl_fr_mlh1
       ];
       allowedTCPPorts = [
         179 # BGP
@@ -273,33 +261,6 @@ in
         useDHCP = false;
       };
     };
-    wireguard = {
-      enable = true;
-      interfaces = {
-        "wg_fr_mlh1" = {
-          allowedIPsAsRoutes = true;
-          # dynamicEndpointRefreshSeconds = 3600;
-          listenPort = 29035;
-          ips = [
-            "169.254.1.1/30"
-          ];
-          peers = [
-            {
-              allowedIPs = [
-                "169.254.1.2/32"
-              ];
-              name = "fr-mlh1.tekitup.fr";
-              endpoint = "[2001:861:4f46:24b0::17]:29035";
-              persistentKeepalive = 25;
-              publicKey = "Kwgu/cKjcGLCdzdpbrkl5E/7oXBjmm5t1eTY78LrRkw=";
-            }
-          ];
-          privateKeyFile = config.sops.secrets.wg_key.path;
-          fwMark = "0x10001";
-        };
-      };
-    };
-
   };
 
   systemd.network.networks = {
@@ -356,6 +317,11 @@ in
           Family = "ipv6";
         }
       ];
+      networkConfig = {
+        Tunnel = [
+          "ip6tnl_fr_mlh1"
+        ];
+      };
     };
     "30-locix-dus" = {
       matchConfig = {
@@ -384,8 +350,18 @@ in
         Multicast = "yes";
       };
     };
-    "40-wg_fr_mlh1" = {
-      matchConfig.Name = "wg_fr_mlh1";
+    "30-ip6tnl-fr-mlh1" = {
+      matchConfig = {
+        Name = "ip6tnl_fr_mlh1";
+      };
+      addresses = [
+        {
+          Address = "169.254.1.1/30";
+        }
+      ];
+      linkConfig = {
+        MTUBytes = 1452;
+      };
       networkConfig = {
         Tunnel = [
           "gre_fr_mlh1"
@@ -407,7 +383,20 @@ in
         IgnoreDontFragment = true;
       };
     };
-
+    "30-ip6tnl-fr-mlh1" = {
+      netdevConfig = {
+        Kind = "ip6tnl";
+        Name = "ip6tnl_fr_mlh1";
+        Description = "Outer IPv4 tunnel for GRE";
+      };
+      tunnelConfig = {
+        Mode = "ipip6";
+        Local = "2a0c:b641:870::31";
+        Remote = "2001:861:4f46:24b0::17";
+        FooOverUDP = true;
+        FOUDestinationPort = 29035;
+      };
+    };
   };
 
   services = {
@@ -470,7 +459,7 @@ in
 
       ${setupTunnelShaping trafficShaping.tunnelInterface "dst_ip" [
         "overhead"
-        "104"
+        "72"
       ]}
     '';
     preStop = trafficShapingCleanup;
