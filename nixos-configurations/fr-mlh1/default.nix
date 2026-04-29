@@ -45,6 +45,15 @@ let
         quantumBytes = 1514;
         vlanFilterPriority = 30;
       }
+      {
+        interface = "peer_vmbr0";
+        vlanId = 102;
+        classMinor = "40";
+        rate = "50mbit";
+        priority = 1;
+        quantumBytes = 1514;
+        vlanFilterPriority = 40;
+      }
     ];
     tunnelPrefixFilters = [
       {
@@ -61,21 +70,33 @@ let
       }
       {
         family = "ipv4";
+        prefix = "191.96.88.17/32";
+        classMinor = "20";
+        priority = 30;
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:899::/48";
+        classMinor = "20";
+        priority = 40;
+      }
+      {
+        family = "ipv4";
         prefix = "191.96.88.128/25";
         classMinor = "30";
-        priority = 30;
+        priority = 50;
       }
       {
         family = "ipv4";
         prefix = "191.96.88.0/25";
         classMinor = "10";
-        priority = 40;
+        priority = 60;
       }
       {
         family = "ipv6";
         prefix = "2a0c:b641:891::/48";
         classMinor = "10";
-        priority = 50;
+        priority = 70;
       }
     ];
   };
