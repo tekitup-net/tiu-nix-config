@@ -383,6 +383,7 @@ in
             "peer_tekitup"
             "peer_bentgnu"
             "peer_chrydel"
+            "peer_vmbr0"
           ];
         };
       };
