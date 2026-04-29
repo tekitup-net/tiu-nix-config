@@ -419,19 +419,19 @@ in
           }
         ];
       };
-      #"30-peer-vmbr0" = {
-      #  matchConfig = {
-      #    Name = "peer_vmbr0";
-      #  };
-      #  addresses = [
-      #    {
-      #      Address = "fe80::102:1/64";
-      #    }
-      #    {
-      #      Address = "169.254.1.13/30";
-      #    }
-      #  ];
-      #};
+      "30-peer-vmbr0" = {
+        matchConfig = {
+          Name = "peer_vmbr0";
+        };
+        addresses = [
+          {
+            Address = "fe80::102:1/64";
+          }
+          {
+            Address = "169.254.1.13/30";
+          }
+        ];
+      };
       "30-gre-de-dus1" = {
         matchConfig = {
           Name = "gre_de_dus1";
@@ -527,15 +527,15 @@ in
           Id = 101;
         };
       };
-      #"30-peer-vmbr0" = {
-      #  netdevConfig = {
-      #    Kind = "vlan";
-      #    Name = "peer_vmbr0";
-      #  };
-      #  vlanConfig = {
-      #    Id = 102;
-      #  };
-      #};
+      "30-peer-vmbr0" = {
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "peer_vmbr0";
+        };
+        vlanConfig = {
+          Id = 102;
+        };
+      };
     };
 
     config = {
