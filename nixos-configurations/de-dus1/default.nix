@@ -416,6 +416,27 @@ in
   };
 
   services = {
+    bind = {
+      enable = true;
+      listenOn = [ "127.0.0.1" ];
+      listenOnIpv6 = [ "none" ];
+      cacheNetworks = [ "127.0.0.1/32" ];
+      extraOptions = ''
+        recursion yes;
+        allow-query { cachenetworks; };
+        allow-recursion { cachenetworks; };
+      '';
+    };
+
+    resolved = {
+      enable = true;
+      domains = [ "~." ];
+      fallbackDns = [ ];
+      extraConfig = ''
+        DNS=127.0.0.1
+      '';
+    };
+
     openssh.startWhenNeeded = true;
     openssh.hostKeys = [
       {
@@ -440,6 +461,11 @@ in
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
     };
+  };
+
+  systemd.services.systemd-resolved = {
+    after = [ "bind.service" ];
+    wants = [ "bind.service" ];
   };
 
   systemd.services.de-dus1-traffic-shaping = {
