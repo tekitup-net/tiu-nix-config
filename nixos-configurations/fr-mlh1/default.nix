@@ -15,7 +15,6 @@ let
     peerTrunkInterface = "ens20";
     localIPv4 = "191.96.88.2/32";
     localIPv6 = "2a0c:b641:890:ffff::2/128";
-    linkLocalIPv4 = "169.254.0.0/16";
     linkLocalIPv6 = "fe80::/10";
     peers = [
       {
@@ -140,8 +139,6 @@ let
   localPriorityFilters = dev: ''
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${trafficShaping.localIPv4} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${trafficShaping.localIPv4} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 3 flower src_ip ${trafficShaping.linkLocalIPv4} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 4 flower dst_ip ${trafficShaping.linkLocalIPv4} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 101 flower src_ip ${trafficShaping.localIPv6} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 102 flower dst_ip ${trafficShaping.localIPv6} classid 1:1
     tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 103 flower src_ip ${trafficShaping.linkLocalIPv6} classid 1:1
@@ -385,7 +382,7 @@ in
             Gateway = "fe80::4615:24ff:fe1c:3554";
             PreferredSource = "2001:861:4f46:24b0::17";
             Metric = 5;
-            Destination = "2a0c:b641:870::31/128";
+            Destination = "2a0c:b640:10::203/128";
           }
         ];
         networkConfig = {
@@ -517,7 +514,7 @@ in
         tunnelConfig = {
           Mode = "ipip6";
           Local = "2001:861:4f46:24b0::17";
-          Remote = "2a0c:b641:870::31";
+          Remote = "2a0c:b640:10::203";
           FooOverUDP = true;
           FOUDestinationPort = 29035;
         };
