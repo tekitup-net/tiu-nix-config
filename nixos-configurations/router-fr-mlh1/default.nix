@@ -44,8 +44,9 @@
   };
 
   environment.systemPackages = [
-    pkgs.traceroute
+    pkgs.mtr
     pkgs.tcpdump
+    pkgs.traceroute
     pkgs.whois
   ];
 
@@ -140,7 +141,11 @@
           Kind = "!vlan";
         };
         networkConfig = {
-          VLAN = [ "peer_fr_mlh1" "opnsense_wan" "vm_191_126" ];
+          VLAN = [
+            "peer_fr_mlh1"
+            "opnsense_wan"
+            "vm_191_126"
+          ];
         };
       };
       "30-peer-fr-mlh1" = {

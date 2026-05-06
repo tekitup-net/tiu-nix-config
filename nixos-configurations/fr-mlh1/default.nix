@@ -217,8 +217,9 @@ in
   };
 
   environment.systemPackages = [
-    pkgs.traceroute
+    pkgs.mtr
     pkgs.tcpdump
+    pkgs.traceroute
     pkgs.whois
   ];
 
