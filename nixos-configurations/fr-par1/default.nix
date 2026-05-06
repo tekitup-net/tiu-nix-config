@@ -263,7 +263,7 @@ in
         ipv6 = {
           addresses = [
             {
-              address = "2a0c:b641:890:ffff::2";
+              address = "2a0c:b641:890:ffff::3";
               prefixLength = 128;
             }
             {
