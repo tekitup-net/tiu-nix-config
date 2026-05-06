@@ -245,6 +245,7 @@ in
       allowedUDPPorts = [
         4784 # BFD
         6696 # Babel
+        22587 # ip6tnl_fr_par1
         29035 # ip6tnl_fr_mlh1
       ];
       allowedTCPPorts = [
@@ -310,10 +311,17 @@ in
           Metric = 5;
           Destination = "2001:861:4f46:24b0::17/128";
         }
+        {
+          Gateway = "2a0c:b640:10::ffff";
+          PreferredSource = "2a0c:b640:10::203";
+          Metric = 5;
+          Destination = "2a0c:b641:14f:ffff:176:160:190:11/128";
+        }
       ];
       networkConfig = {
         Tunnel = [
           "ip6tnl_fr_mlh1"
+          "ip6tnl_fr_par1"
         ];
       };
     };
@@ -381,6 +389,38 @@ in
         ];
       };
     };
+    "30-gre-fr-par1" = {
+      matchConfig = {
+        Name = "gre_fr_par1";
+      };
+      addresses = [
+        {
+          Address = "fe80::3:2/64";
+        }
+      ];
+      linkConfig = {
+        MTUBytes = 1500;
+        Multicast = "yes";
+      };
+    };
+    "30-ip6tnl-fr-par1" = {
+      matchConfig = {
+        Name = "ip6tnl_fr_par1";
+      };
+      addresses = [
+        {
+          Address = "169.254.3.2/30";
+        }
+      ];
+      linkConfig = {
+        MTUBytes = 1452;
+      };
+      networkConfig = {
+        Tunnel = [
+          "gre_fr_par1"
+        ];
+      };
+    };
   };
   systemd.network.netdevs = {
     "30-gre-fr-mlh1" = {
@@ -408,6 +448,33 @@ in
         Remote = "2001:861:4f46:24b0::17";
         FooOverUDP = true;
         FOUDestinationPort = 29035;
+      };
+    };
+    "30-gre-fr-par1" = {
+      netdevConfig = {
+        Kind = "gre";
+        Name = "gre_fr_par1";
+        Description = "Interface for IGP";
+      };
+      tunnelConfig = {
+        Local = "169.254.3.2";
+        Remote = "169.254.3.1";
+        DiscoverPathMTU = false;
+        IgnoreDontFragment = true;
+      };
+    };
+    "30-ip6tnl-fr-par1" = {
+      netdevConfig = {
+        Kind = "ip6tnl";
+        Name = "ip6tnl_fr_par1";
+        Description = "Outer IPv4 tunnel for GRE";
+      };
+      tunnelConfig = {
+        Mode = "ipip6";
+        Local = "2a0c:b640:10::203";
+        Remote = "2a0c:b641:14f:ffff:176:160:190:11";
+        FooOverUDP = true;
+        FOUDestinationPort = 22587;
       };
     };
   };

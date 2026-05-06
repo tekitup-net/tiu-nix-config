@@ -294,6 +294,7 @@ in
         4784 # iBFD
         6696 # Babel
         29035 # ip6tnl_de_dus1
+        29574 # ip6tnl_fr_par1
       ];
       allowedTCPPorts = [
         179 # BGP
@@ -384,10 +385,17 @@ in
             Metric = 5;
             Destination = "2a0c:b640:10::203/128";
           }
+          {
+            Gateway = "fe80::4615:24ff:fe1c:3554";
+            PreferredSource = "2001:861:4f46:24b0::17";
+            Metric = 5;
+            Destination = "2a0c:b641:14f:ffff:176:160:190:11/128";
+          }
         ];
         networkConfig = {
           Tunnel = [
             "ip6tnl_de_dus1"
+            "ip6tnl_fr_par1"
           ];
         };
       };
@@ -483,6 +491,38 @@ in
           ];
         };
       };
+      "30-gre-fr-par1" = {
+        matchConfig = {
+          Name = "gre_fr_par1";
+        };
+        addresses = [
+          {
+            Address = "fe80::2:2/64";
+          }
+        ];
+        linkConfig = {
+          MTUBytes = 1500;
+          Multicast = "yes";
+        };
+      };
+      "30-ip6tnl-fr-par1" = {
+        matchConfig = {
+          Name = "ip6tnl_fr_par1";
+        };
+        addresses = [
+          {
+            Address = "169.254.2.2/30";
+          }
+        ];
+        linkConfig = {
+          MTUBytes = 1452;
+        };
+        networkConfig = {
+          Tunnel = [
+            "gre_fr_par1"
+          ];
+        };
+      };
     };
     netdevs = {
       "30-loopback" = {
@@ -517,6 +557,33 @@ in
           Remote = "2a0c:b640:10::203";
           FooOverUDP = true;
           FOUDestinationPort = 29035;
+        };
+      };
+      "30-gre-fr-par" = {
+        netdevConfig = {
+          Kind = "gre";
+          Name = "gre_fr_par1";
+          Description = "Interface for IGP";
+        };
+        tunnelConfig = {
+          Local = "169.254.2.2";
+          Remote = "169.254.2.1";
+          DiscoverPathMTU = false;
+          IgnoreDontFragment = true;
+        };
+      };
+      "30-ip6tnl-fr-par1" = {
+        netdevConfig = {
+          Kind = "ip6tnl";
+          Name = "ip6tnl_fr_par1";
+          Description = "Outer IPv4 tunnel for GRE";
+        };
+        tunnelConfig = {
+          Mode = "ipip6";
+          Local = "2001:861:4f46:24b0::17";
+          Remote = "2a0c:b641:14f:ffff:176:160:190:11";
+          FooOverUDP = true;
+          FOUDestinationPort = 29574;
         };
       };
       "30-peer-tekitup" = {
