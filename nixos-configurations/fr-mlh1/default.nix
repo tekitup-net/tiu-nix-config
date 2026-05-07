@@ -1,88 +1,6 @@
 { inputs, ... }:
 let
-  trafficPeers = [
-    {
-      interface = "peer_tekitup";
-      vlanId = 110;
-      classMinor = "10";
-      rate = "100mbit";
-      priority = 0;
-      quantumBytes = 3028;
-      vlanFilterPriority = 10;
-    }
-    {
-      interface = "peer_bentgnu";
-      vlanId = 100;
-      classMinor = "20";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-      vlanFilterPriority = 20;
-    }
-    {
-      interface = "peer_chrydel";
-      vlanId = 101;
-      classMinor = "30";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-      vlanFilterPriority = 30;
-    }
-    {
-      interface = "peer_vmbr0";
-      vlanId = 102;
-      classMinor = "40";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-      vlanFilterPriority = 40;
-    }
-  ];
-
-  tunnelPrefixFilters = [
-    {
-      family = "ipv4";
-      prefix = "191.96.88.16/32";
-      classMinor = "20";
-      priority = 10;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:89b::/48";
-      classMinor = "20";
-      priority = 20;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.17/32";
-      classMinor = "20";
-      priority = 30;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:899::/48";
-      classMinor = "20";
-      priority = 40;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.128/25";
-      classMinor = "30";
-      priority = 50;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.0/25";
-      classMinor = "10";
-      priority = 60;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:891::/48";
-      classMinor = "10";
-      priority = 70;
-    }
-  ];
+  trafficShaping = import ../backbone-traffic-shaping.nix;
 in
 {
   imports = [
@@ -261,20 +179,7 @@ in
     };
   };
 
-  tiu.trafficShaping = {
-    enable = true;
-    aggregateRate = "400mbit";
-    defaultRate = "1kbit";
-    internetInterface = "ens19";
-    internetRate = "700mbit";
-    tunnelInterface = "gre_de_dus1";
-    tunnelIpKey = "src_ip";
-    peerTrunkInterface = "ens20";
-    localIPv4 = "191.96.88.2/32";
-    localIPv6 = "2a0c:b641:890:ffff::2/128";
-    peers = trafficPeers;
-    inherit tunnelPrefixFilters;
-  };
+  tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-mlh1 // { enable = true; };
 
   tiu.bird = {
     enable = true;

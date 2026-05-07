@@ -1,76 +1,6 @@
 { inputs, ... }:
 let
-  trafficPeers = [
-    {
-      classMinor = "10";
-      rate = "100mbit";
-      priority = 0;
-      quantumBytes = 3028;
-    }
-    {
-      classMinor = "20";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-    }
-    {
-      classMinor = "30";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-    }
-    {
-      classMinor = "40";
-      rate = "50mbit";
-      priority = 1;
-      quantumBytes = 1514;
-    }
-  ];
-
-  tunnelPrefixFilters = [
-    {
-      family = "ipv4";
-      prefix = "191.96.88.16/32";
-      classMinor = "20";
-      priority = 10;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:89b::/48";
-      classMinor = "20";
-      priority = 20;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.17/32";
-      classMinor = "20";
-      priority = 30;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:899::/48";
-      classMinor = "20";
-      priority = 40;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.128/25";
-      classMinor = "30";
-      priority = 50;
-    }
-    {
-      family = "ipv4";
-      prefix = "191.96.88.0/25";
-      classMinor = "10";
-      priority = 60;
-    }
-    {
-      family = "ipv6";
-      prefix = "2a0c:b641:891::/48";
-      classMinor = "10";
-      priority = 70;
-    }
-  ];
+  trafficShaping = import ../backbone-traffic-shaping.nix;
 in
 {
   imports = [
@@ -174,17 +104,7 @@ in
     };
   };
 
-  tiu.trafficShaping = {
-    enable = true;
-    aggregateRate = "400mbit";
-    defaultRate = "1kbit";
-    tunnelInterface = "gre_fr_mlh1";
-    tunnelIpKey = "dst_ip";
-    localIPv4 = "191.96.88.2/32";
-    localIPv6 = "2a0c:b641:890:ffff::2/128";
-    peers = trafficPeers;
-    inherit tunnelPrefixFilters;
-  };
+  tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-par1 // { enable = true; };
 
   tiu.bird = {
     enable = true;

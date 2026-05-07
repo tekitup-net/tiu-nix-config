@@ -8,27 +8,38 @@ let
   cfg = config.tiu.trafficShaping;
 
   shellArgs = lib.concatMapStringsSep " " lib.escapeShellArg;
-  requiredTrafficShapingInterfaces = lib.filter (dev: dev != null) [
-    cfg.internetInterface
-    cfg.peerTrunkInterface
-    cfg.tunnelInterface
-  ];
+  requiredTrafficShapingInterfaces =
+    lib.filter (dev: dev != null) [
+      cfg.internetInterface
+      cfg.peerTrunkInterface
+    ]
+    ++ map (tunnel: tunnel.interface) cfg.tunnels;
 
   htbClassId = handle: classMinor: "${handle}:${classMinor}";
+  rateFromMbit = mbit: "${toString mbit}mbit";
+  peerRate =
+    aggregateRateMbit: peer:
+    if peer.rate != null then
+      peer.rate
+    else
+      rateFromMbit (builtins.div (aggregateRateMbit * peer.ratePermille) 1000);
   localLeafQdisc = "cake diffserv4 triple-isolate overhead 72";
   # CAKE/fq_codel as HTB leaves can leak dropped SKBs on affected kernels.
   peerLeafQdisc = "pfifo limit 1000";
 
   setupPeerHtb =
-    dev: handle: attachment:
+    dev: handle: attachment: aggregateRateMbit:
+    let
+      aggregateRate = rateFromMbit aggregateRateMbit;
+    in
     ''
       tc qdisc add dev ${lib.escapeShellArg dev} ${attachment} handle ${handle}: htb default ff
-      tc class add dev ${lib.escapeShellArg dev} parent ${handle}: classid ${handle}:1 htb rate ${cfg.aggregateRate} ceil ${cfg.aggregateRate}
-      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle "ff"} htb rate ${cfg.defaultRate} ceil ${cfg.aggregateRate} prio 7
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}: classid ${handle}:1 htb rate ${aggregateRate} ceil ${aggregateRate}
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle "ff"} htb rate ${cfg.defaultRate} ceil ${aggregateRate} prio 7
       tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle "ff"} ${peerLeafQdisc}
     ''
     + lib.concatMapStringsSep "\n" (peer: ''
-      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle peer.classMinor} htb rate ${peer.rate} ceil ${cfg.aggregateRate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
+      tc class add dev ${lib.escapeShellArg dev} parent ${handle}:1 classid ${htbClassId handle peer.classMinor} htb rate ${peerRate aggregateRateMbit peer} ceil ${aggregateRate} prio ${toString peer.priority} quantum ${toString peer.quantumBytes}
       tc qdisc add dev ${lib.escapeShellArg dev} parent ${htbClassId handle peer.classMinor} ${peerLeafQdisc}
     '') cfg.peers;
 
@@ -49,24 +60,30 @@ let
   '';
 
   tunnelPrefixFilters =
-    dev: ipKey:
+    dev: matchKeys:
     lib.concatMapStringsSep "\n" (
-      filter:
-      let
-        protocol = if filter.family == "ipv4" then "ip" else "ipv6";
-        priority = filter.priority + (if filter.family == "ipv4" then 0 else 100);
-      in
-      ''
-        tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString priority} flower ${ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
-      ''
-    ) cfg.tunnelPrefixFilters;
+      key:
+      lib.concatMapStringsSep "\n" (
+        filter:
+        let
+          protocol = if filter.family == "ipv4" then "ip" else "ipv6";
+          priority =
+            filter.priority
+            + (if filter.family == "ipv4" then 0 else 100)
+            + (key.index * 1000);
+        in
+        ''
+          tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString priority} flower ${key.ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
+        ''
+      ) cfg.tunnelPrefixFilters
+    ) (lib.imap0 (index: ipKey: { inherit index ipKey; }) matchKeys);
 
-  setupTunnelShaping = dev: ipKey: ''
-    tc qdisc add dev ${lib.escapeShellArg dev} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-    tc qdisc add dev ${lib.escapeShellArg dev} parent 1:1 ${localLeafQdisc}
-    ${setupPeerHtb dev "10" "parent 1:2"}
-    ${localPriorityFilters dev}
-    ${tunnelPrefixFilters dev ipKey}
+  setupTunnelShaping = tunnel: ''
+    tc qdisc add dev ${lib.escapeShellArg tunnel.interface} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+    tc qdisc add dev ${lib.escapeShellArg tunnel.interface} parent 1:1 ${localLeafQdisc}
+    ${setupPeerHtb tunnel.interface "10" "parent 1:2" tunnel.aggregateRateMbit}
+    ${localPriorityFilters tunnel.interface}
+    ${tunnelPrefixFilters tunnel.interface tunnel.matchKeys}
   '';
 
   setupInterfaceSmoothing = dev: rate: ''
@@ -85,14 +102,29 @@ in
   options.tiu.trafficShaping = {
     enable = lib.mkEnableOption "traffic shaping service";
 
-    aggregateRate = lib.mkOption { type = lib.types.str; };
     defaultRate = lib.mkOption { type = lib.types.str; };
-    tunnelInterface = lib.mkOption { type = lib.types.str; };
-    tunnelIpKey = lib.mkOption {
-      type = lib.types.enum [
-        "src_ip"
-        "dst_ip"
-      ];
+    tunnels = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            interface = lib.mkOption { type = lib.types.str; };
+            aggregateRateMbit = lib.mkOption { type = lib.types.ints.positive; };
+            matchKeys = lib.mkOption {
+              type = lib.types.listOf (
+                lib.types.enum [
+                  "src_ip"
+                  "dst_ip"
+                ]
+              );
+              default = [
+                "src_ip"
+                "dst_ip"
+              ];
+            };
+          };
+        }
+      );
+      default = [ ];
     };
     internetInterface = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -104,6 +136,10 @@ in
     };
     peerTrunkInterface = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
+      default = null;
+    };
+    peerTrunkAggregateRateMbit = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
       default = null;
     };
     localIPv4 = lib.mkOption { type = lib.types.str; };
@@ -125,7 +161,14 @@ in
               default = null;
             };
             classMinor = lib.mkOption { type = lib.types.str; };
-            rate = lib.mkOption { type = lib.types.str; };
+            rate = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            ratePermille = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.positive;
+              default = null;
+            };
             priority = lib.mkOption { type = lib.types.int; };
             quantumBytes = lib.mkOption { type = lib.types.int; };
             vlanFilterPriority = lib.mkOption {
@@ -162,6 +205,18 @@ in
         assertion = cfg.internetInterface == null || cfg.internetRate != null;
         message = "tiu.trafficShaping.internetRate must be set when internetInterface is set.";
       }
+      {
+        assertion = cfg.tunnels != [ ];
+        message = "tiu.trafficShaping.tunnels must contain at least one tunnel shaper.";
+      }
+      {
+        assertion = cfg.peerTrunkInterface == null || cfg.peerTrunkAggregateRateMbit != null;
+        message = "tiu.trafficShaping.peerTrunkAggregateRateMbit must be set when peerTrunkInterface is set.";
+      }
+      {
+        assertion = lib.all (peer: peer.rate != null || peer.ratePermille != null) cfg.peers;
+        message = "Every tiu.trafficShaping.peers entry must set either rate or ratePermille.";
+      }
     ];
 
     systemd.services."${config.networking.hostName}-traffic-shaping" = {
@@ -197,10 +252,10 @@ in
           setupInterfaceSmoothing cfg.internetInterface cfg.internetRate
         )}
 
-        ${setupTunnelShaping cfg.tunnelInterface cfg.tunnelIpKey}
+        ${lib.concatMapStringsSep "\n" setupTunnelShaping cfg.tunnels}
 
         ${lib.optionalString (cfg.peerTrunkInterface != null) ''
-          ${setupPeerHtb cfg.peerTrunkInterface "1" "root"}
+          ${setupPeerHtb cfg.peerTrunkInterface "1" "root" cfg.peerTrunkAggregateRateMbit}
           ${vlanTxFilters}
         ''}
       '';
