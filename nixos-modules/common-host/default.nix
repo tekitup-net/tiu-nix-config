@@ -138,7 +138,8 @@ in
       useDHCP = false;
       firewall = {
         rejectPackets = true;
-        checkReversePath = "loose";
+        # checkReversePath = "loose";
+        checkReversePath = false;
         allowedTCPPorts = [
           179
         ];
