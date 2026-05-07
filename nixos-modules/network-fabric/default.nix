@@ -132,13 +132,13 @@ let
   mssClampRules = lib.concatMapStringsSep "\n" (
     dev:
     let
-      escapedDev = lib.escapeShellArg dev;
+      nftDev = builtins.toJSON dev;
     in
     ''
-      iifname ${escapedDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
-      oifname ${escapedDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
-      iifname ${escapedDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
-      oifname ${escapedDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
+      iifname ${nftDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
+      oifname ${nftDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
+      iifname ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
+      oifname ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
     ''
   ) mssClampInterfaces;
 in
