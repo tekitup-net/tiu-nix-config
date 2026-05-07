@@ -96,6 +96,7 @@ in
       kernel.sysctl = {
         "net.core.rmem_max" = 16777216;
         "net.core.rmem_default" = 16777216;
+        "net.ipv4.conf.default.rp_filter" = 0;
       };
       kernelParams = [
         "zswap.enabled=1"
