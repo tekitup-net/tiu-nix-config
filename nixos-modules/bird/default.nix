@@ -35,8 +35,7 @@ let
     + optionalProtocolLine (!multihop) "direct;";
 
   simpleFamilyBlock =
-    defaultPreference:
-    peer:
+    defaultPreference: peer:
     let
       family = familyName peer.family;
       addPaths = peer ? addPathsTx && peer.addPathsTx;
@@ -52,59 +51,57 @@ let
       preference = peer.preference or (if keepFiltered then defaultPreference else null);
     in
     ''
-        ${family} {
-    ${lib.optionalString addPaths "        add paths tx;\n"}${lib.optionalString (preference != null) "        preference ${toString preference};\n"}        ${importLine}
-            ${exportLine}
-    ${lib.optionalString keepFiltered "        import keep filtered;\n"}    };
+          ${family} {
+      ${lib.optionalString addPaths "        add paths tx;\n"}${
+        lib.optionalString (preference != null) "        preference ${toString preference};\n"
+      }        ${importLine}
+              ${exportLine}
+      ${lib.optionalString keepFiltered "        import keep filtered;\n"}    };
     '';
 
   externalPeerBlock =
-    defaultPreference:
-    peer:
+    defaultPreference: peer:
     let
       external = peer.external or false;
     in
     ''
-      protocol bgp ${peer.protocolName} {
-          local ${peer.local} as MY_AS;
-          neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
+        protocol bgp ${peer.protocolName} {
+            local ${peer.local} as MY_AS;
+            neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
 
-    ${commonBgpOptions peer}
-    ${simpleFamilyBlock defaultPreference peer}}
+      ${commonBgpOptions peer}
+      ${simpleFamilyBlock defaultPreference peer}}
     '';
 
-  iBgpPeerBlock =
-    preference:
-    peer:
-    ''
-      protocol bgp ${peer.protocolName} {
-          local MY_IPV6 as MY_AS;
-          neighbor ${peer.neighbor} as MY_AS;
-          enable extended messages on;
-          graceful restart on;
+  iBgpPeerBlock = preference: peer: ''
+    protocol bgp ${peer.protocolName} {
+        local MY_IPV6 as MY_AS;
+        neighbor ${peer.neighbor} as MY_AS;
+        enable extended messages on;
+        graceful restart on;
 
-          strict bind on;
-          free bind on;
-          passive off;
+        strict bind on;
+        free bind on;
+        passive off;
 
-          ipv4 {
-              preference ${toString preference};
-              import filter filter_from_ibgp;
-              export filter filter_to_ibgp;
-              import keep filtered;
-              next hop self;
-              extended next hop on;
-          };
+        ipv4 {
+            preference ${toString preference};
+            import filter filter_from_ibgp;
+            export filter filter_to_ibgp;
+            import keep filtered;
+            next hop self;
+            extended next hop on;
+        };
 
-          ipv6 {
-              preference ${toString preference};
-              import filter filter_from_ibgp;
-              export filter filter_to_ibgp;
-              import keep filtered;
-              next hop self;
-          };
-      }
-    '';
+        ipv6 {
+            preference ${toString preference};
+            import filter filter_from_ibgp;
+            export filter filter_to_ibgp;
+            import keep filtered;
+            next hop self;
+        };
+    }
+  '';
 
   locixFilters = ''
     # LocIX IPv6 IMPORT filter
@@ -178,8 +175,7 @@ let
   '';
 
   locixTemplate =
-    family:
-    locix:
+    family: locix:
     let
       local = if family == "ipv4" then locix.localIPv4 else locix.localIPv6;
       filterPrefix = if family == "ipv4" then "v4" else "v6";
@@ -212,7 +208,9 @@ let
     in
     ''
       protocol bgp ${peer.protocolName} from ${template} {
-          neighbor ${peer.neighbor}${lib.optionalString (peer ? remoteAs) " as ${toString peer.remoteAs}"};
+          neighbor ${peer.neighbor}${
+            lib.optionalString (peer ? remoteAs) " as ${toString peer.remoteAs}"
+          };
       }
     '';
 
@@ -233,44 +231,45 @@ let
     ''
       define ${client.asName} = ${toString client.asNumber};
     ''
-    + lib.optionalString (client ? netsV4) "define ${client.netsV4.name} = [ ${lib.concatStringsSep ", " client.netsV4.prefixes} ];\n"
-    + lib.optionalString (client ? netsV6) "define ${client.netsV6.name} = [ ${lib.concatStringsSep ", " client.netsV6.prefixes} ];\n";
+    + lib.optionalString (
+      client ? netsV4
+    ) "define ${client.netsV4.name} = [ ${lib.concatStringsSep ", " client.netsV4.prefixes} ];\n"
+    + lib.optionalString (
+      client ? netsV6
+    ) "define ${client.netsV6.name} = [ ${lib.concatStringsSep ", " client.netsV6.prefixes} ];\n";
 
   clientFamilyBlock =
-    family:
-    familyCfg:
+    family: familyCfg:
     let
       familyExtendedNextHop = familyCfg.extendedNextHop or false;
       rejectTooLong = lib.optionalString (familyCfg ? maxPrefixLength) ''
-            if net.len > ${toString familyCfg.maxPrefixLength} then reject;
+        if net.len > ${toString familyCfg.maxPrefixLength} then reject;
       '';
       extendedNextHop = family == "ipv4" && familyExtendedNextHop;
     in
     ''
-          ${family} {
-              import limit ${toString familyCfg.importLimit};
-              import filter {
-                  if has_rtbh_community() then {
-                      if is_my_backbone_net() then reject;
-                      if net ~ ${familyCfg.netset} then {
-                          dest = RTD_BLACKHOLE;
-                          bgp_large_community.add(RTBH_LC);
-                          accept;
-                      }
-                      reject;
-                  }
-    ${rejectTooLong}            if net ~ ${familyCfg.netset} then accept;
-                  reject;
-              };
-              export filter { if net = ${defaultRoute family} then accept; reject; };
-              import keep filtered;
-              next hop self;
-    ${lib.optionalString extendedNextHop "          extended next hop on;\n"}      };
+            ${family} {
+                import limit ${toString familyCfg.importLimit};
+                import filter {
+                    if has_rtbh_community() then {
+                        if is_my_backbone_net() then reject;
+                        if net ~ ${familyCfg.netset} then {
+                            dest = RTD_BLACKHOLE;
+                            bgp_large_community.add(RTBH_LC);
+                            accept;
+                        }
+                        reject;
+                    }
+      ${rejectTooLong}            if net ~ ${familyCfg.netset} then accept;
+                    reject;
+                };
+                export filter { if net = ${defaultRoute family} then accept; reject; };
+                import keep filtered;
+                next hop self;
+      ${lib.optionalString extendedNextHop "          extended next hop on;\n"}      };
     '';
 
-  clientSessionBlock =
-    client: session:
-    ''
+  clientSessionBlock = client: session: ''
       protocol bgp ${session.protocolName} from client_ebgp {
           local ${session.local} as MY_AS;
           neighbor ${session.neighbor} as ${client.asName};
@@ -284,7 +283,7 @@ let
           passive off;
 
     ${lib.concatMapStrings (family: clientFamilyBlock family.family family) session.families}}
-    '';
+  '';
 
   clientBlocks =
     clients:
@@ -304,8 +303,8 @@ let
     '';
 
   rtbhConstants = ''
-      define RTBH_LC = (208674, 666, 666);
-      define RTBH_COMMUNITY = (65535, 666);
+    define RTBH_LC = (208674, 666, 666);
+    define RTBH_COMMUNITY = (65535, 666);
   '';
 
   backboneImperativeRtbhProtocols =
@@ -445,6 +444,11 @@ let
 
       router id ${b.routerId};
 
+      thread group worker {
+        threads ${toString b.threads};
+        default on;
+      };
+
     ''
     + rtbhTableDefines (b.imperativeRtbh or { })
     + section "Constants"
@@ -524,39 +528,39 @@ let
     ''
     + section "Kernel"
     + ''
-      protocol kernel krnv6 {
-          scan time ${toString b.kernelScanTime};
-    ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
-          ipv6 {
-              import none;
+        protocol kernel krnv6 {
+            scan time ${toString b.kernelScanTime};
+      ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
+            ipv6 {
+                import none;
 
-              export filter {
-                  if dest = RTD_BLACKHOLE && net ~ MY_IPV6_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
-                  if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
-                  if source = RTS_STATIC then reject;
-                  krt_prefsrc = MY_IPV6;
-                  accept;
-              };
-          };
-          netlink rx buffer 16777216;
-      }
+                export filter {
+                    if dest = RTD_BLACKHOLE && net ~ MY_IPV6_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
+                    if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
+                    if source = RTS_STATIC then reject;
+                    krt_prefsrc = MY_IPV6;
+                    accept;
+                };
+            };
+            netlink rx buffer 16777216;
+        }
 
-      protocol kernel krnv4 {
-          scan time ${toString b.kernelScanTime};
-    ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
-          ipv4 {
-              import none;
+        protocol kernel krnv4 {
+            scan time ${toString b.kernelScanTime};
+      ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
+            ipv4 {
+                import none;
 
-              export filter {
-                  if dest = RTD_BLACKHOLE && net ~ MY_IPV4_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
-                  if source = RTS_STATIC && net ~ MY_IPV4_NETSET then accept;
-                  if source = RTS_STATIC then reject;
-                  krt_prefsrc = MY_IPV4;
-                  accept;
-              };
-          };
-          netlink rx buffer 16777216;
-      }
+                export filter {
+                    if dest = RTD_BLACKHOLE && net ~ MY_IPV4_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
+                    if source = RTS_STATIC && net ~ MY_IPV4_NETSET then accept;
+                    if source = RTS_STATIC then reject;
+                    krt_prefsrc = MY_IPV4;
+                    accept;
+                };
+            };
+            netlink rx buffer 16777216;
+        }
 
     ''
     + section "Static Routes"
@@ -685,8 +689,7 @@ let
     ''
     + lib.optionalString b.includeLocixFilters (locixFilters + "\n")
     + lib.optionalString ((b.imperativeRtbh or { }).enable or false) (
-      section "Imperative RTBH"
-      + backboneImperativeRtbhProtocols b
+      section "Imperative RTBH" + backboneImperativeRtbhProtocols b
     )
     + section "Other routers of the network"
     + ''
@@ -699,10 +702,10 @@ let
       protocol babel {
     ''
     + lib.concatMapStrings (iface: ''
-          interface "${iface}" {
-              type tunnel;
-              limit 4;
-          };
+      interface "${iface}" {
+          type tunnel;
+          limit 4;
+      };
     '') b.babelInterfaces
     + ''
 
@@ -721,37 +724,41 @@ let
 
     ''
     + lib.concatMapStringsSep "\n" (iBgpPeerBlock iBgpPreference) b.iBgpPeers
-    + lib.optionalString (b.externalPeers != [ ] || b.routeCollectors != [ ] || b.locix.ipv4Peers != [ ] || b.locix.ipv6Peers != [ ])
-      (
-        "\n"
-        + section "Upstream / Private Peers"
-        + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.externalPeers
-        + lib.optionalString (b.routeCollectors != [ ]) ("\n" + section "Route Collector" + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.routeCollectors)
-        + lib.optionalString (b.locix.ipv6Peers != [ ])
-          (
+    +
+      lib.optionalString
+        (
+          b.externalPeers != [ ]
+          || b.routeCollectors != [ ]
+          || b.locix.ipv4Peers != [ ]
+          || b.locix.ipv6Peers != [ ]
+        )
+        (
+          "\n"
+          + section "Upstream / Private Peers"
+          + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.externalPeers
+          + lib.optionalString (b.routeCollectors != [ ]) (
+            "\n"
+            + section "Route Collector"
+            + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.routeCollectors
+          )
+          + lib.optionalString (b.locix.ipv6Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv6)"
             + locixTemplate "ipv6" b.locix
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv6") b.locix.ipv6Peers
           )
-        + lib.optionalString (b.locix.ipv4Peers != [ ])
-          (
+          + lib.optionalString (b.locix.ipv4Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv4)"
             + locixTemplate "ipv4" b.locix
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv4") b.locix.ipv4Peers
           )
-      )
-    + lib.optionalString (b.clients != [ ])
-      (
-        "\n"
-        + section "eBGP: Private AS Customers"
-        + clientTemplate
-        + "\n"
-        + clientBlocks b.clients
-      );
+        )
+    + lib.optionalString (b.clients != [ ]) (
+      "\n" + section "eBGP: Private AS Customers" + clientTemplate + "\n" + clientBlocks b.clients
+    );
 
   customerRouterConfig =
     c:
@@ -761,6 +768,11 @@ let
       timeformat protocol iso long;
 
       router id ${c.routerId};
+
+      thread group worker {
+        threads ${toString c.threads};
+        default on;
+      };
 
     ''
     + rtbhTableDefines (c.imperativeRtbh or { })
@@ -833,8 +845,7 @@ let
 
     ''
     + lib.optionalString ((c.imperativeRtbh or { }).enable or false) (
-      section "Imperative RTBH"
-      + customerImperativeRtbhProtocols c
+      section "Imperative RTBH" + customerImperativeRtbhProtocols c
     )
     + section "Functions"
     + ''

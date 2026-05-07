@@ -138,6 +138,7 @@ in
     profile = "backbone";
     backbone = {
       routerId = "191.96.88.1";
+      threads = 3;
       myAs = 208674;
       myIPv6 = "2a0c:b641:890:ffff::1";
       myIPv4 = "191.96.88.1";
