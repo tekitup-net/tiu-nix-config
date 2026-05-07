@@ -14,6 +14,7 @@ let
 
   familyName = family: if family == "ipv4" then "ipv4" else "ipv6";
   defaultRoute = family: if family == "ipv4" then "0.0.0.0/0" else "::/0";
+  upstreamImportLine = family: "import filter filter_from_upstream_${family};";
 
   commonBgpOptions =
     peer:
@@ -36,7 +37,7 @@ let
     let
       family = familyName peer.family;
       addPaths = peer ? addPathsTx && peer.addPathsTx;
-      importLine = peer.importLine or "import all;";
+      importLine = peer.importLine or (upstreamImportLine family);
       exportLine = peer.exportLine or "export filter filter_to_upstream;";
       keepFiltered = importLine != "import none;";
     in
@@ -96,6 +97,8 @@ let
     # - Accept normal routes
     # - Accept /128 only if blackhole
     filter locix_v6_import {
+        if net = ::/0 then reject;
+
         # Blackhole routes
         if bgp_large_community ~ [ LOCIX_BH ] then {
           dest = RTD_BLACKHOLE;
@@ -106,7 +109,8 @@ let
     }
 
     # LocIX IPv6 EXPORT filter
-    # - Export /44
+    # - Export static own prefixes
+    # - Export BGP-learned own prefixes up to /48
     # - Export /128 blackholes
     # - Preserve all LocIX communities
     filter locix_v6_export {
@@ -117,7 +121,8 @@ let
         }
 
         # Normal announcements
-        if net ~ MY_IPV6_NETSET then accept;
+        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
+        if is_upstream_ipv6_bgp_net() then accept;
 
         reject;
     }
@@ -126,6 +131,8 @@ let
     # - Accept normal routes
     # - Accept /32 only if blackhole
     filter locix_v4_import {
+        if net = 0.0.0.0/0 then reject;
+
         # Blackhole routes
         if bgp_large_community ~ [ LOCIX_BH ] then {
           dest = RTD_BLACKHOLE;
@@ -285,6 +292,8 @@ let
 
       define MY_IPV6_NET = 2a0c:b641:890::/44;
 
+      define MY_IPV6_NET_48 = 2a0c:b641:890::/48;
+
       define MY_IPV4_NET = 191.96.88.0/24;
 
       define MY_IPV6_NETSET = [ 2a0c:b641:890::/44+ ];
@@ -344,6 +353,7 @@ let
       protocol static announce_ipv6 {
           ipv6;
           route MY_IPV6_NET ${b.staticRouteAction};
+          route MY_IPV6_NET_48 ${b.staticRouteAction};
       }
 
       protocol static announce_ipv4 {
@@ -374,6 +384,10 @@ let
           return (net ~ MY_IPV6_NETSET || net ~ MY_IPV4_NETSET);
       }
 
+      function is_upstream_ipv6_bgp_net() -> bool {
+          return (net ~ MY_IPV6_NETSET && net.len <= 48 && source = RTS_BGP);
+      }
+
       function is_my_backbone_net() -> bool {
           return (net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET);
       }
@@ -386,10 +400,22 @@ let
     ''
     + section "Filters"
     + ''
-      # Only announce your own prefixes upstream
+      # Announce own static prefixes and BGP-learned IPv6 prefixes up to /48 upstream
       filter filter_to_upstream {
           if (is_my_net() && source ~ [RTS_STATIC]) then accept;
+          if is_upstream_ipv6_bgp_net() then accept;
           reject;
+      }
+
+      # Never install defaults learned from transit/private upstream sessions.
+      filter filter_from_upstream_ipv4 {
+          if net = 0.0.0.0/0 then reject;
+          accept;
+      }
+
+      filter filter_from_upstream_ipv6 {
+          if net = ::/0 then reject;
+          accept;
       }
 
     ''

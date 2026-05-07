@@ -117,7 +117,7 @@ in
       includeLocixFilters = false;
       kernelScanTime = 200;
       kernelPersistLearn = true;
-      staticRouteAction = "reject";
+      staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
       directInterface = "dummy";
       babelInterfaces = [
