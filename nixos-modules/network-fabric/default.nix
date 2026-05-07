@@ -6,6 +6,24 @@ let
 
   addressAttrs = addresses: map (address: { Address = address; }) addresses;
 
+  disableIPv4ReversePathFilter = networks:
+    lib.mapAttrs (_: network:
+      network
+      // {
+        networkConfig = (network.networkConfig or { }) // {
+          IPv4ReversePathFilter = "no";
+        };
+      }
+    ) networks;
+
+  generatedInterfaceNetworks =
+    lib.mapAttrs' (
+      name: _:
+      lib.nameValuePair "40-${name}" {
+        networkConfig.IPv4ReversePathFilter = "no";
+      }
+    ) config.networking.interfaces;
+
   generatedDummyNetworks =
     lib.mapAttrs' (
       name: dummy:
@@ -367,7 +385,12 @@ in
     };
 
     systemd.network = {
-      networks = generatedDummyNetworks // generatedTunnelNetworks // cfg.networks;
+      networks = lib.mkMerge [
+        (disableIPv4ReversePathFilter (
+          generatedDummyNetworks // generatedTunnelNetworks // cfg.networks
+        ))
+        generatedInterfaceNetworks
+      ];
       netdevs = generatedDummyNetdevs // generatedVlanNetdevs // generatedTunnelNetdevs // cfg.netdevs;
       config = lib.mkIf cfg.forwarding.enable {
         networkConfig =
