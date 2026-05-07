@@ -119,6 +119,7 @@ in
       kernelPersistLearn = true;
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
+      imperativeRtbh.enable = true;
       directInterface = "dummy";
       babelInterfaces = [
         "gre_fr_mlh1"

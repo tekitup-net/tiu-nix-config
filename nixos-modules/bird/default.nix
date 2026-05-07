@@ -15,6 +15,8 @@ let
   familyName = family: if family == "ipv4" then "ipv4" else "ipv6";
   defaultRoute = family: if family == "ipv4" then "0.0.0.0/0" else "::/0";
   upstreamImportLine = family: "import filter filter_from_upstream_${family};";
+  externalBgpPreference = 150;
+  iBgpPreference = 80;
 
   commonBgpOptions =
     peer:
@@ -33,22 +35,31 @@ let
     + optionalProtocolLine (!multihop) "direct;";
 
   simpleFamilyBlock =
+    defaultPreference:
     peer:
     let
       family = familyName peer.family;
       addPaths = peer ? addPathsTx && peer.addPathsTx;
       importLine = peer.importLine or (upstreamImportLine family);
-      exportLine = peer.exportLine or "export filter filter_to_upstream;";
+      exportLine =
+        peer.exportLine or (
+          if ((peer.rtbhExport or { }).enable or false) then
+            "export filter filter_to_upstream_with_rtbh;"
+          else
+            "export filter filter_to_upstream;"
+        );
       keepFiltered = importLine != "import none;";
+      preference = peer.preference or (if keepFiltered then defaultPreference else null);
     in
     ''
         ${family} {
-    ${lib.optionalString addPaths "        add paths tx;\n"}        ${importLine}
+    ${lib.optionalString addPaths "        add paths tx;\n"}${lib.optionalString (preference != null) "        preference ${toString preference};\n"}        ${importLine}
             ${exportLine}
     ${lib.optionalString keepFiltered "        import keep filtered;\n"}    };
     '';
 
   externalPeerBlock =
+    defaultPreference:
     peer:
     let
       external = peer.external or false;
@@ -59,10 +70,11 @@ let
           neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
 
     ${commonBgpOptions peer}
-    ${simpleFamilyBlock peer}}
+    ${simpleFamilyBlock defaultPreference peer}}
     '';
 
   iBgpPeerBlock =
+    preference:
     peer:
     ''
       protocol bgp ${peer.protocolName} {
@@ -76,16 +88,18 @@ let
           passive off;
 
           ipv4 {
-              import where source = RTS_BGP && is_valid_network() && !is_my_backbone_net();
-              export where source = RTS_BGP && is_valid_network() && !is_my_backbone_net();
+              preference ${toString preference};
+              import filter filter_from_ibgp;
+              export filter filter_to_ibgp;
               import keep filtered;
               next hop self;
               extended next hop on;
           };
 
           ipv6 {
-              import where source = RTS_BGP && is_valid_network() && !is_my_backbone_net();
-              export where source = RTS_BGP && is_valid_network() && !is_my_backbone_net();
+              preference ${toString preference};
+              import filter filter_from_ibgp;
+              export filter filter_to_ibgp;
               import keep filtered;
               next hop self;
           };
@@ -98,6 +112,7 @@ let
     # - Accept /128 only if blackhole
     filter locix_v6_import {
         if net = ::/0 then reject;
+        if !is_valid_network() then reject;
 
         # Blackhole routes
         if bgp_large_community ~ [ LOCIX_BH ] then {
@@ -111,14 +126,16 @@ let
     # LocIX IPv6 EXPORT filter
     # - Export static own prefixes
     # - Export BGP-learned own prefixes up to /48
-    # - Export /128 blackholes
+    # - Export accepted RTBH blackholes
     # - Preserve all LocIX communities
     filter locix_v6_export {
         # Blackhole announcements
-        if source = RTS_STATIC && net.len >= 64 && net ~ [ 2a0c:b641:890:bad::/64 ] then {
+        if is_rtbh_allowed_net() then {
+            bgp_large_community.add(RTBH_LC);
             bgp_large_community.add(LOCIX_BH);
             accept;
         }
+        if !is_valid_network() then reject;
 
         # Normal announcements
         if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
@@ -132,6 +149,7 @@ let
     # - Accept /32 only if blackhole
     filter locix_v4_import {
         if net = 0.0.0.0/0 then reject;
+        if !is_valid_network() then reject;
 
         # Blackhole routes
         if bgp_large_community ~ [ LOCIX_BH ] then {
@@ -146,10 +164,12 @@ let
     # - Preserve all LocIX communities
     filter locix_v4_export {
         # Blackhole announcements
-        # if source = RTS_STATIC && net.len >= 64 && net ~ [ 2a0c:b641:890:bad::/64 ] then {
-        #     bgp_large_community.add(LOCIX_BH);
-        #     accept;
-        # }
+        if is_rtbh_allowed_net() then {
+            bgp_large_community.add(RTBH_LC);
+            bgp_large_community.add(LOCIX_BH);
+            accept;
+        }
+        if !is_valid_network() then reject;
 
         if net ~ MY_IPV4_NETSET then accept;
 
@@ -163,6 +183,7 @@ let
     let
       local = if family == "ipv4" then locix.localIPv4 else locix.localIPv6;
       filterPrefix = if family == "ipv4" then "v4" else "v6";
+      preference = locix.preference or externalBgpPreference;
     in
     ''
       template bgp locix_rs_${filterPrefix} {
@@ -176,6 +197,7 @@ let
           direct;
 
           ${family} {
+              preference ${toString preference};
               import filter locix_${filterPrefix}_import;
               export filter locix_${filterPrefix}_export;
               import keep filtered;
@@ -228,6 +250,15 @@ let
           ${family} {
               import limit ${toString familyCfg.importLimit};
               import filter {
+                  if has_rtbh_community() then {
+                      if is_my_backbone_net() then reject;
+                      if net ~ ${familyCfg.netset} then {
+                          dest = RTD_BLACKHOLE;
+                          bgp_large_community.add(RTBH_LC);
+                          accept;
+                      }
+                      reject;
+                  }
     ${rejectTooLong}            if net ~ ${familyCfg.netset} then accept;
                   reject;
               };
@@ -264,6 +295,147 @@ let
       + lib.concatMapStringsSep "\n" (session: clientSessionBlock client session) client.sessions
     ) clients;
 
+  rtbhTableDefines =
+    imperativeRtbh:
+    lib.optionalString (imperativeRtbh.enable or false) ''
+      ipv4 table rtbh4;
+      ipv6 table rtbh6;
+
+    '';
+
+  rtbhConstants = ''
+      define RTBH_LC = (208674, 666, 666);
+      define RTBH_COMMUNITY = (65535, 666);
+  '';
+
+  backboneImperativeRtbhProtocols =
+    b:
+    let
+      imperativeRtbh = b.imperativeRtbh or { };
+      table = toString (imperativeRtbh.table or 666);
+      scanTime = toString (imperativeRtbh.scanTime or 10);
+    in
+    lib.optionalString (imperativeRtbh.enable or false) ''
+
+      protocol kernel rtbhv4 {
+          scan time ${scanTime};
+          learn;
+          kernel table ${table};
+
+          ipv4 {
+              table rtbh4;
+              import filter {
+                  if dest != RTD_BLACKHOLE then reject;
+                  if net ~ MY_IPV4_NETSET && !is_my_backbone_net() then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  reject;
+              };
+              export none;
+          };
+          netlink rx buffer 16777216;
+      }
+
+      protocol kernel rtbhv6 {
+          scan time ${scanTime};
+          learn;
+          kernel table ${table};
+
+          ipv6 {
+              table rtbh6;
+              import filter {
+                  if dest != RTD_BLACKHOLE then reject;
+                  if net ~ MY_IPV6_NETSET && !is_my_backbone_net() then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  reject;
+              };
+              export none;
+          };
+          netlink rx buffer 16777216;
+      }
+
+      protocol pipe rtbh_pipe_v4 {
+          table rtbh4;
+          peer table master4;
+          export all;
+          import none;
+      }
+
+      protocol pipe rtbh_pipe_v6 {
+          table rtbh6;
+          peer table master6;
+          export all;
+          import none;
+      }
+    '';
+
+  customerImperativeRtbhProtocols =
+    c:
+    let
+      imperativeRtbh = c.imperativeRtbh or { };
+      table = toString (imperativeRtbh.table or 666);
+      scanTime = toString (imperativeRtbh.scanTime or 10);
+    in
+    lib.optionalString (imperativeRtbh.enable or false) ''
+
+      protocol kernel rtbhv4 {
+          scan time ${scanTime};
+          learn;
+          kernel table ${table};
+
+          ipv4 {
+              table rtbh4;
+              import filter {
+                  if dest != RTD_BLACKHOLE then reject;
+                  if net ~ MY_IPV4_NETS then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  reject;
+              };
+              export none;
+          };
+          netlink rx buffer 16777216;
+      }
+
+      protocol kernel rtbhv6 {
+          scan time ${scanTime};
+          learn;
+          kernel table ${table};
+
+          ipv6 {
+              table rtbh6;
+              import filter {
+                  if dest != RTD_BLACKHOLE then reject;
+                  if net ~ MY_IPV6_NETS then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  reject;
+              };
+              export none;
+          };
+          netlink rx buffer 16777216;
+      }
+
+      protocol pipe rtbh_pipe_v4 {
+          table rtbh4;
+          peer table master4;
+          export all;
+          import none;
+      }
+
+      protocol pipe rtbh_pipe_v6 {
+          table rtbh6;
+          peer table master6;
+          export all;
+          import none;
+      }
+    '';
+
   backboneConfig =
     b:
     section "Logging & Global Settings"
@@ -274,10 +446,12 @@ let
       router id ${b.routerId};
 
     ''
+    + rtbhTableDefines (b.imperativeRtbh or { })
     + section "Constants"
     + ''
       define MY_AS = ${toString b.myAs};
     ''
+    + rtbhConstants
     + lib.optionalString b.includeLocixFilters ''
 
       define LOCIX_AS = 202409;
@@ -304,6 +478,42 @@ let
 
       define MY_IPV4_BACKBONE_NETSET = [ 191.96.88.1/32, 191.96.88.2/32, 191.96.88.3/32 ];
 
+      define IPV4_BOGON_NETSET = [
+          0.0.0.0/0,
+          0.0.0.0/8+,
+          10.0.0.0/8+,
+          100.64.0.0/10+,
+          127.0.0.0/8+,
+          169.254.0.0/16+,
+          172.16.0.0/12+,
+          192.0.0.0/29+,
+          192.0.0.8/32,
+          192.0.0.170/31+,
+          192.0.2.0/24+,
+          192.88.99.0/24+,
+          192.168.0.0/16+,
+          198.18.0.0/15+,
+          198.51.100.0/24+,
+          203.0.113.0/24+,
+          224.0.0.0/4+,
+          240.0.0.0/4+
+      ];
+
+      define IPV6_BOGON_NETSET = [
+          ::/128,
+          ::1/128,
+          ::ffff:0:0/96+,
+          64:ff9b:1::/48+,
+          100::/64+,
+          100:0:0:1::/64+,
+          2001:2::/48+,
+          2001:db8::/32+,
+          3fff::/20+,
+          5f00::/16+,
+          fc00::/7+,
+          fe80::/10+
+      ];
+
     ''
     + section "Device Protocol"
     + ''
@@ -321,6 +531,7 @@ let
               import none;
 
               export filter {
+                  if dest = RTD_BLACKHOLE && net ~ MY_IPV6_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
                   if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
                   if source = RTS_STATIC then reject;
                   krt_prefsrc = MY_IPV6;
@@ -337,6 +548,7 @@ let
               import none;
 
               export filter {
+                  if dest = RTD_BLACKHOLE && net ~ MY_IPV4_NETSET && !(net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE) then accept;
                   if source = RTS_STATIC && net ~ MY_IPV4_NETSET then accept;
                   if source = RTS_STATIC then reject;
                   krt_prefsrc = MY_IPV4;
@@ -392,16 +604,43 @@ let
           return (net ~ MY_IPV6_BACKBONE_NETSET || net ~ MY_IPV4_BACKBONE_NETSET);
       }
 
+      function has_rtbh_community() -> bool {
+          return (bgp_community ~ [ RTBH_COMMUNITY ] || bgp_large_community ~ [ RTBH_LC ]);
+      }
+
+      function is_rtbh_allowed_net() -> bool {
+          return (
+              dest = RTD_BLACKHOLE &&
+              is_my_net() &&
+              !is_my_backbone_net() &&
+              (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE)
+          );
+      }
+
       function is_valid_network() -> bool {
-        # FIXME: TODO
-          return true;
-        }
+          if net.type = NET_IP4 then return !(net ~ IPV4_BOGON_NETSET);
+          if net.type = NET_IP6 then return (net ~ [ 2000::/3+ ] && !(net ~ IPV6_BOGON_NETSET));
+          return false;
+      }
 
     ''
     + section "Filters"
     + ''
       # Announce own static prefixes and BGP-learned IPv6 prefixes up to /48 upstream
       filter filter_to_upstream {
+          if is_rtbh_allowed_net() then reject;
+          if !is_valid_network() then reject;
+          if (is_my_net() && source ~ [RTS_STATIC]) then accept;
+          if is_upstream_ipv6_bgp_net() then accept;
+          reject;
+      }
+
+      filter filter_to_upstream_with_rtbh {
+          if is_rtbh_allowed_net() then {
+              bgp_large_community.add(RTBH_LC);
+              accept;
+          }
+          if !is_valid_network() then reject;
           if (is_my_net() && source ~ [RTS_STATIC]) then accept;
           if is_upstream_ipv6_bgp_net() then accept;
           reject;
@@ -410,16 +649,45 @@ let
       # Never install defaults learned from transit/private upstream sessions.
       filter filter_from_upstream_ipv4 {
           if net = 0.0.0.0/0 then reject;
+          if !is_valid_network() then reject;
           accept;
       }
 
       filter filter_from_upstream_ipv6 {
           if net = ::/0 then reject;
+          if !is_valid_network() then reject;
           accept;
+      }
+
+      filter filter_from_ibgp {
+          if has_rtbh_community() then {
+              if is_my_backbone_net() then reject;
+              if is_my_net() then {
+                  dest = RTD_BLACKHOLE;
+                  bgp_large_community.add(RTBH_LC);
+                  accept;
+              }
+              reject;
+          }
+          if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+          reject;
+      }
+
+      filter filter_to_ibgp {
+          if is_rtbh_allowed_net() then {
+              bgp_large_community.add(RTBH_LC);
+              accept;
+          }
+          if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+          reject;
       }
 
     ''
     + lib.optionalString b.includeLocixFilters (locixFilters + "\n")
+    + lib.optionalString ((b.imperativeRtbh or { }).enable or false) (
+      section "Imperative RTBH"
+      + backboneImperativeRtbhProtocols b
+    )
     + section "Other routers of the network"
     + ''
       protocol direct {
@@ -452,13 +720,13 @@ let
       }
 
     ''
-    + lib.concatMapStringsSep "\n" iBgpPeerBlock b.iBgpPeers
+    + lib.concatMapStringsSep "\n" (iBgpPeerBlock iBgpPreference) b.iBgpPeers
     + lib.optionalString (b.externalPeers != [ ] || b.routeCollectors != [ ] || b.locix.ipv4Peers != [ ] || b.locix.ipv6Peers != [ ])
       (
         "\n"
         + section "Upstream / Private Peers"
-        + lib.concatMapStringsSep "\n" externalPeerBlock b.externalPeers
-        + lib.optionalString (b.routeCollectors != [ ]) ("\n" + section "Route Collector" + lib.concatMapStringsSep "\n" externalPeerBlock b.routeCollectors)
+        + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.externalPeers
+        + lib.optionalString (b.routeCollectors != [ ]) ("\n" + section "Route Collector" + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.routeCollectors)
         + lib.optionalString (b.locix.ipv6Peers != [ ])
           (
             "\n"
@@ -495,10 +763,14 @@ let
       router id ${c.routerId};
 
     ''
+    + rtbhTableDefines (c.imperativeRtbh or { })
     + section "Constants"
     + ''
       define MY_AS = ${toString c.myAs};
       define FR_MLH1_AS = ${toString c.upstreamAs};
+    ''
+    + rtbhConstants
+    + ''
 
       define MY_IPV4 = ${c.myIPv4};
       define MY_IPV6 = ${c.myIPv6};
@@ -560,6 +832,21 @@ let
       }
 
     ''
+    + lib.optionalString ((c.imperativeRtbh or { }).enable or false) (
+      section "Imperative RTBH"
+      + customerImperativeRtbhProtocols c
+    )
+    + section "Functions"
+    + ''
+      function is_rtbh_allowed_net() -> bool {
+          return (
+              dest = RTD_BLACKHOLE &&
+              (net ~ MY_IPV4_NETS || net ~ MY_IPV6_NETS) &&
+              (bgp_large_community ~ [ RTBH_LC ] || source = RTS_PIPE)
+          );
+      }
+
+    ''
     + section "eBGP: Upstream fr-mlh1"
     + ''
       protocol bgp UPSTREAM_FR_MLH1 {
@@ -576,7 +863,14 @@ let
 
           ipv4 {
               import filter { if net = 0.0.0.0/0 then accept; reject; };
-              export filter { if net ~ MY_IPV4_NETS && source = RTS_STATIC then accept; reject; };
+              export filter {
+                  if is_rtbh_allowed_net() then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  if net ~ MY_IPV4_NETS && source = RTS_STATIC then accept;
+                  reject;
+              };
               import keep filtered;
               next hop self;
               extended next hop on;
@@ -584,7 +878,14 @@ let
 
           ipv6 {
               import filter { if net = ::/0 then accept; reject; };
-              export filter { if net ~ MY_IPV6_NETS && source = RTS_STATIC then accept; reject; };
+              export filter {
+                  if is_rtbh_allowed_net() then {
+                      bgp_large_community.add(RTBH_LC);
+                      accept;
+                  }
+                  if net ~ MY_IPV6_NETS && source = RTS_STATIC then accept;
+                  reject;
+              };
               import keep filtered;
               next hop self;
           };
