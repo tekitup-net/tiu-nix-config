@@ -52,28 +52,28 @@
                 "/root" = {
                   mountpoint = "/";
                   mountOptions = [
-                    "compresse=zstd:3"
+                    "compress=zstd:3"
                     "noatime"
                   ];
                 };
                 "/log" = {
                   mountpoint = "/var/log";
                   mountOptions = [
-                    "compresse=zstd:3"
+                    "compress=zstd:3"
                     "noatime"
                   ];
                 };
                 "/nix" = {
                   mountpoint = "/nix";
                   mountOptions = [
-                    "compresse=zstd:3"
+                    "compress=zstd:3"
                     "noatime"
                   ];
                 };
                 "/persist" = {
                   mountpoint = "/persist";
                   mountOptions = [
-                    "compresse=zstd:3"
+                    "compress=zstd:3"
                     "noatime"
                   ];
                 };
