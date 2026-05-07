@@ -78,7 +78,11 @@ let
       ${simpleFamilyBlock defaultPreference peer}}
     '';
 
-  iBgpPeerBlock = preference: peer: ''
+  iBgpPeerBlock = defaultPreference: peer:
+    let
+      preference = peer.preference or defaultPreference;
+    in
+    ''
     protocol bgp ${peer.protocolName} {
         local MY_IPV6 as MY_AS;
         neighbor ${peer.neighbor} as MY_AS;

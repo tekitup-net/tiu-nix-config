@@ -209,6 +209,7 @@ in
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
+          preference = 90;
         }
       ];
       externalPeers = [ ];
