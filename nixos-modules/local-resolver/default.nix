@@ -15,13 +15,12 @@
 
     resolved = {
       enable = true;
-      domains = [ "~." ];
-      fallbackDns = [ ];
       extraConfig = ''
-        DNS=127.0.0.1
+        MulticastDNS=off
       '';
     };
   };
+  networking.nameservers = [ "127.0.0.1" ];
 
   systemd.services.systemd-resolved = {
     after = [ "bind.service" ];
