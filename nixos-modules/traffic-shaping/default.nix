@@ -50,14 +50,19 @@ let
     ''
   ) cfg.peers;
 
-  localPriorityFilters = dev: ''
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 1 flower src_ip ${cfg.localIPv4} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ip prio 2 flower dst_ip ${cfg.localIPv4} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 101 flower src_ip ${cfg.localIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 102 flower dst_ip ${cfg.localIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 103 flower src_ip ${cfg.linkLocalIPv6} classid 1:1
-    tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ipv6 prio 104 flower dst_ip ${cfg.linkLocalIPv6} classid 1:1
-  '';
+  absolutePriorityFilters =
+    dev:
+    lib.concatMapStringsSep "\n" (
+      item:
+      let
+        protocol = if item.prefix.family == "ipv4" then "ip" else "ipv6";
+        priority = (if item.prefix.family == "ipv4" then 1 else 101) + (item.index * 2);
+      in
+      ''
+        tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ${protocol} prio ${toString priority} flower src_ip ${item.prefix.prefix} classid 1:1
+        tc filter add dev ${lib.escapeShellArg dev} parent 1: protocol ${protocol} prio ${toString (priority + 1)} flower dst_ip ${item.prefix.prefix} classid 1:1
+      ''
+    ) (lib.imap0 (index: prefix: { inherit index prefix; }) cfg.absolutePriorityPrefixes);
 
   tunnelPrefixFilters =
     dev: matchKeys:
@@ -82,7 +87,7 @@ let
     tc qdisc add dev ${lib.escapeShellArg tunnel.interface} root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
     tc qdisc add dev ${lib.escapeShellArg tunnel.interface} parent 1:1 ${localLeafQdisc}
     ${setupPeerHtb tunnel.interface "10" "parent 1:2" tunnel.aggregateRateMbit}
-    ${localPriorityFilters tunnel.interface}
+    ${absolutePriorityFilters tunnel.interface}
     ${tunnelPrefixFilters tunnel.interface tunnel.matchKeys}
   '';
 
@@ -142,11 +147,22 @@ in
       type = lib.types.nullOr lib.types.ints.positive;
       default = null;
     };
-    localIPv4 = lib.mkOption { type = lib.types.str; };
-    localIPv6 = lib.mkOption { type = lib.types.str; };
-    linkLocalIPv6 = lib.mkOption {
-      type = lib.types.str;
-      default = "fe80::/10";
+    absolutePriorityPrefixes = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            family = lib.mkOption {
+              type = lib.types.enum [
+                "ipv4"
+                "ipv6"
+              ];
+            };
+            prefix = lib.mkOption { type = lib.types.str; };
+          };
+        }
+      );
+      default = [ ];
+      description = "Prefixes that bypass HTB peer classes and use the absolute-priority tunnel band.";
     };
     peers = lib.mkOption {
       type = lib.types.listOf (

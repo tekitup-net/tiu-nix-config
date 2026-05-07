@@ -68,8 +68,20 @@ in
   common = {
     defaultRate = "1kbit";
     peerTrunkAggregateRateMbit = 400;
-    localIPv4 = "191.96.88.2/32";
-    localIPv6 = "2a0c:b641:890:ffff::2/128";
+    absolutePriorityPrefixes = [
+      {
+        family = "ipv4";
+        prefix = "191.96.88.0/30";
+      }
+      {
+        family = "ipv6";
+        prefix = "2a0c:b641:890:ffff::/64";
+      }
+      {
+        family = "ipv6";
+        prefix = "fe80::/10";
+      }
+    ];
 
     peers = commonPeerClasses;
     tunnelPrefixFilters = [
