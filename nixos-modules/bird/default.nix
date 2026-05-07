@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.tiu.bird;
 
@@ -444,10 +449,10 @@ let
 
       router id ${b.routerId};
 
-      thread group worker {
-        threads ${toString b.threads};
-        default on;
-      };
+      # thread group worker {
+      #   threads ${toString b.threads};
+      #   default on;
+      # };
 
     ''
     + rtbhTableDefines (b.imperativeRtbh or { })
@@ -769,10 +774,10 @@ let
 
       router id ${c.routerId};
 
-      thread group worker {
-        threads ${toString c.threads};
-        default on;
-      };
+      # thread group worker {
+      #   threads ${toString c.threads};
+      #   default on;
+      # };
 
     ''
     + rtbhTableDefines (c.imperativeRtbh or { })
@@ -933,6 +938,7 @@ in
       enable = true;
       autoReload = true;
       checkConfig = true;
+      package = pkgs.bird2;
       config =
         if cfg.profile == "backbone" then
           backboneConfig cfg.backbone
