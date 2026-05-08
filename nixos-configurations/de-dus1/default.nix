@@ -155,7 +155,7 @@ in
       ];
       iBgpPeers = [
         {
-          protocolName = "iBGP_fr_mul1";
+          protocolName = "iBGP_fr_mlh1";
           neighbor = "2a0c:b641:890:ffff::2";
         }
         {
