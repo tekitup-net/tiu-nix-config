@@ -210,6 +210,18 @@ in
           importLine = "import none;";
           exportLine = "export all;";
         }
+        {
+          protocolName = "HE_route_collector_V4";
+          local = "191.96.88.1";
+          neighbor = "216.218.233.9";
+          external = true;
+          remoteAs = 393338;
+          family = "ipv4";
+          multihop = true;
+          addPathsTx = true;
+          importLine = "import none;";
+          exportLine = "export all;";
+        }
       ];
       locix = {
         localIPv4 = "185.1.155.74";
