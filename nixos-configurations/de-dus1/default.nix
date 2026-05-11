@@ -208,7 +208,7 @@ in
           multihop = true;
           addPathsTx = true;
           importLine = "import none;";
-          exportLine = "export all;";
+          exportLine = "export filter filter_to_route_collector;";
         }
         {
           protocolName = "HE_route_collector_V4";
@@ -220,7 +220,7 @@ in
           multihop = true;
           addPathsTx = true;
           importLine = "import none;";
-          exportLine = "export all;";
+          exportLine = "export filter filter_to_route_collector;";
         }
       ];
       locix = {

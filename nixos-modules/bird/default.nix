@@ -695,6 +695,13 @@ let
           reject;
       }
 
+      filter filter_to_route_collector {
+          if !is_valid_network() then reject;
+          if net.type = NET_IP4 && net.len > 24 then reject;
+          if net.type = NET_IP6 && net.len > 48 then reject;
+          accept;
+      }
+
     ''
     + lib.optionalString b.includeLocixFilters (locixFilters + "\n")
     + lib.optionalString ((b.imperativeRtbh or { }).enable or false) (
