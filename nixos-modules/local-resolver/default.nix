@@ -14,7 +14,7 @@
     };
 
     resolved = {
-      enable = true;
+      enable = false;
       extraConfig = ''
         MulticastDNS=off
       '';
