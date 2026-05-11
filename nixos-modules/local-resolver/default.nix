@@ -3,9 +3,15 @@
   services = {
     bind = {
       enable = true;
-      listenOn = [ "127.0.0.1" ];
+      listenOn = [
+        "127.0.0.1"
+        "::1"
+      ];
       listenOnIpv6 = [ "none" ];
-      cacheNetworks = [ "127.0.0.1/32" ];
+      cacheNetworks = [
+        "127.0.0.1/8"
+        "::1/32"
+      ];
       extraOptions = ''
         recursion yes;
         allow-query { cachenetworks; };
