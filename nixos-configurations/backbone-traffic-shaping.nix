@@ -67,7 +67,7 @@ in
 {
   common = {
     defaultRate = "1kbit";
-    peerTrunkAggregateRateMbit = 700;
+    peerTrunkAggregateRateMbit = 10000;
     absolutePriorityPrefixes = [
       {
         family = "ipv4";
