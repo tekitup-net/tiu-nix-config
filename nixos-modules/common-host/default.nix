@@ -17,6 +17,7 @@ in
     inputs.srvos.nixosModules.mixins-nix-experimental
     inputs.srvos.nixosModules.mixins-trusted-nix-caches
     inputs.self.nixosModules.impermanence
+    inputs.self.nixosModules."periodic-curl"
     inputs.self.nixosModules.shell
     inputs.comin.nixosModules.comin
   ];

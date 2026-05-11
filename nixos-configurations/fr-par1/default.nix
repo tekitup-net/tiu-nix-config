@@ -18,6 +18,11 @@ in
     secretFile = ../../secrets/fr-par1/secrets.yaml;
   };
 
+  tiu.periodicCurl = {
+    enable = true;
+    url = "https://status.tekitup.net/ext/heartbeat/pop-paris-1:interesting-galois-gallant-leavitt";
+  };
+
   tiu.networkFabric = {
     enable = true;
     interfaces = {

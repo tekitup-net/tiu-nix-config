@@ -18,6 +18,11 @@ in
     secretFile = ../../secrets/fr-mlh1/secrets.yaml;
   };
 
+  tiu.periodicCurl = {
+    enable = true;
+    url = "https://status.tekitup.net/ext/heartbeat/pop-mulhouse-1:confident-nightingale-gallant-jepsen";
+  };
+
   tiu.networkFabric = {
     enable = true;
     forceInterfaces = true;

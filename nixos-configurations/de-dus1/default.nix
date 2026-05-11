@@ -18,6 +18,11 @@ in
     secretFile = ../../secrets/de-dus1/secrets.yaml;
   };
 
+  tiu.periodicCurl = {
+    enable = true;
+    url = "https://status.tekitup.net/ext/heartbeat/pop-dusseldorf-1:quizzical-brown-compassionate-hofstadter";
+  };
+
   tiu.networkFabric = {
     enable = true;
     interfaces = {

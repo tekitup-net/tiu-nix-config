@@ -14,6 +14,11 @@
     secretFile = ../../secrets/router-fr-mlh1/secrets.yaml;
   };
 
+  tiu.periodicCurl = {
+    enable = true;
+    url = "https://status.tekitup.net/ext/heartbeat/router-mulhouse:confident-nightingale-gallant-jepsen";
+  };
+
   tiu.networkFabric = {
     enable = true;
     forceInterfaces = true;
