@@ -9,7 +9,7 @@
       ];
       listenOnIpv6 = [ "none" ];
       cacheNetworks = [
-        "127.0.0.1/8"
+        "127.0.0.0/8"
         "::1/32"
       ];
       extraOptions = ''
