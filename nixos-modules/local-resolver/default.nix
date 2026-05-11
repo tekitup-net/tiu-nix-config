@@ -5,9 +5,8 @@
       enable = true;
       listenOn = [
         "127.0.0.1"
-        "::1"
       ];
-      listenOnIpv6 = [ "none" ];
+      listenOnIpv6 = [ "::1" ];
       cacheNetworks = [
         "127.0.0.0/8"
         "::1/128"
