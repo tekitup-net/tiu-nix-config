@@ -154,7 +154,32 @@ in
           family = "ipv6";
         }
       ];
-      routeCollectors = [ ];
+      routeCollectors = [
+        {
+          protocolName = "HE_route_collector_V6";
+          local = "2a0c:b641:890:ffff::3";
+          neighbor = "2600:7000:1000::9";
+          external = true;
+          remoteAs = 393338;
+          family = "ipv6";
+          multihop = true;
+          addPathsTx = true;
+          importLine = "import none;";
+          exportLine = "export all;";
+        }
+        {
+          protocolName = "HE_route_collector_V4";
+          local = "191.96.88.3";
+          neighbor = "216.218.233.13";
+          external = true;
+          remoteAs = 393338;
+          family = "ipv4";
+          multihop = true;
+          addPathsTx = true;
+          importLine = "import none;";
+          exportLine = "export all;";
+        }
+      ];
       locix = {
         ipv4Peers = [ ];
         ipv6Peers = [ ];
