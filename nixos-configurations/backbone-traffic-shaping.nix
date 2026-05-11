@@ -67,11 +67,11 @@ in
 {
   common = {
     defaultRate = "1kbit";
-    peerTrunkAggregateRateMbit = 400;
+    peerTrunkAggregateRateMbit = 700;
     absolutePriorityPrefixes = [
       {
         family = "ipv4";
-        prefix = "191.96.88.0/30";
+        prefix = "191.96.88.0/28";
       }
       {
         family = "ipv6";
@@ -135,28 +135,28 @@ in
       tunnels = [
         {
           interface = "gre_fr_mlh1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
         {
           interface = "gre_fr_par1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
       ];
     };
 
     fr-mlh1 = {
       internetInterface = "ens19";
-      internetRate = "700mbit";
+      internetRate = "850mbit";
       peerTrunkInterface = "ens20";
       peers = zipPeerClasses frMlh1PeerClasses;
       tunnels = [
         {
           interface = "gre_de_dus1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
         {
           interface = "gre_fr_par1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
       ];
     };
@@ -165,11 +165,11 @@ in
       tunnels = [
         {
           interface = "gre_fr_mlh1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
         {
           interface = "gre_de_dus1";
-          aggregateRateMbit = 400;
+          aggregateRateMbit = 700;
         }
       ];
     };
