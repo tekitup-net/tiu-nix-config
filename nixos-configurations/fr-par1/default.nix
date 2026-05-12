@@ -149,6 +149,7 @@ in
           external = true;
           remoteAs = 211448;
           family = "ipv4";
+          nextHopSelf = "ibgp";
         }
         {
           protocolName = "BGP_Webconex_V6";
@@ -157,6 +158,7 @@ in
           external = true;
           remoteAs = 211448;
           family = "ipv6";
+          nextHopSelf = "ibgp";
         }
       ];
       routeCollectors = [

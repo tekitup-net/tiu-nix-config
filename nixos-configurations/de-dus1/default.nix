@@ -176,6 +176,7 @@ in
           external = true;
           remoteAs = 34872;
           family = "ipv4";
+          nextHopSelf = "ibgp";
         }
         {
           protocolName = "BGP_Servperso_V6";
@@ -184,22 +185,7 @@ in
           external = true;
           remoteAs = 34872;
           family = "ipv6";
-        }
-        {
-          protocolName = "BGP_Pixinko_V4";
-          local = "10.192.72.31";
-          neighbor = "10.192.72.254";
-          external = true;
-          remoteAs = 210233;
-          family = "ipv4";
-        }
-        {
-          protocolName = "BGP_Pixinko_V6";
-          local = "2a0c:b641:870::31";
-          neighbor = "2a0c:b641:870::ffff";
-          external = true;
-          remoteAs = 210233;
-          family = "ipv6";
+          nextHopSelf = "ibgp";
         }
       ];
       routeCollectors = [

@@ -44,6 +44,7 @@ let
     let
       family = familyName peer.family;
       addPaths = peer ? addPathsTx && peer.addPathsTx;
+      nextHopSelf = if (peer ? nextHopSelf) then "next hop self ${peer.nextHopSelf};" else "";
       importLine = peer.importLine or (upstreamImportLine family);
       exportLine =
         peer.exportLine or (
@@ -61,6 +62,7 @@ let
         lib.optionalString (preference != null) "        preference ${toString preference};\n"
       }        ${importLine}
               ${exportLine}
+              ${nextHopSelf}
       ${lib.optionalString keepFiltered "        import keep filtered;\n"}    };
     '';
 
@@ -78,39 +80,40 @@ let
       ${simpleFamilyBlock defaultPreference peer}}
     '';
 
-  iBgpPeerBlock = defaultPreference: peer:
+  iBgpPeerBlock =
+    defaultPreference: peer:
     let
       preference = peer.preference or defaultPreference;
     in
     ''
-    protocol bgp ${peer.protocolName} {
-        local MY_IPV6 as MY_AS;
-        neighbor ${peer.neighbor} as MY_AS;
-        enable extended messages on;
-        graceful restart on;
+      protocol bgp ${peer.protocolName} {
+          local MY_IPV6 as MY_AS;
+          neighbor ${peer.neighbor} as MY_AS;
+          enable extended messages on;
+          graceful restart on;
 
-        strict bind on;
-        free bind on;
-        passive off;
+          strict bind on;
+          free bind on;
+          passive off;
 
-        ipv4 {
-            preference ${toString preference};
-            import filter filter_from_ibgp;
-            export filter filter_to_ibgp;
-            import keep filtered;
-            next hop self;
-            extended next hop on;
-        };
+          ipv4 {
+              preference ${toString preference};
+              import filter filter_from_ibgp;
+              export filter filter_to_ibgp;
+              import keep filtered;
+              next hop self;
+              extended next hop on;
+          };
 
-        ipv6 {
-            preference ${toString preference};
-            import filter filter_from_ibgp;
-            export filter filter_to_ibgp;
-            import keep filtered;
-            next hop self;
-        };
-    }
-  '';
+          ipv6 {
+              preference ${toString preference};
+              import filter filter_from_ibgp;
+              export filter filter_to_ibgp;
+              import keep filtered;
+              next hop self;
+          };
+      }
+    '';
 
   locixFilters = ''
     # LocIX IPv6 IMPORT filter
@@ -206,6 +209,7 @@ let
               import filter locix_${filterPrefix}_import;
               export filter locix_${filterPrefix}_export;
               import keep filtered;
+              next hop self ibgp;
           };
       }
     '';
@@ -720,7 +724,7 @@ let
     + lib.concatMapStrings (iface: ''
       interface "${iface}" {
           type tunnel;
-          limit 4;
+          limit 8;
       };
     '') b.babelInterfaces
     + ''
