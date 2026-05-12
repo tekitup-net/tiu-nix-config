@@ -22,6 +22,11 @@ let
   upstreamImportLine = family: "import filter filter_from_upstream_${family};";
   externalBgpPreference = 150;
   iBgpPreference = 80;
+  scrubPrivateAsPath = peer: peer.scrubPrivateAsPath or true;
+  scrubPrivateAsPathFilterSuffix = enabled: lib.optionalString enabled "_scrub_private_asn";
+  scrubPrivateAsPathLine = ''
+            if defined(bgp_path) then bgp_path.delete(PRIVATE_ASNS);
+  '';
 
   commonBgpOptions =
     peer:
@@ -48,10 +53,13 @@ let
       importLine = peer.importLine or (upstreamImportLine family);
       exportLine =
         peer.exportLine or (
+          let
+            scrubSuffix = scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer);
+          in
           if ((peer.rtbhExport or { }).enable or false) then
-            "export filter filter_to_upstream_with_rtbh;"
+            "export filter filter_to_upstream_with_rtbh${scrubSuffix};"
           else
-            "export filter filter_to_upstream;"
+            "export filter filter_to_upstream${scrubSuffix};"
         );
       keepFiltered = importLine != "import none;";
       preference = peer.preference or (if keepFiltered then defaultPreference else null);
@@ -79,6 +87,18 @@ let
       ${commonBgpOptions peer}
       ${simpleFamilyBlock defaultPreference peer}}
     '';
+
+  routeCollectorPeerBlock =
+    defaultPreference: peer:
+    let
+      hasExportLine = peer ? exportLine;
+      defaultLikeExportLine = hasExportLine && peer.exportLine == "export filter filter_to_route_collector;";
+      scrubSuffix = scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer);
+      normalizedPeer = peer // lib.optionalAttrs (!hasExportLine || defaultLikeExportLine) {
+        exportLine = "export filter filter_to_route_collector${scrubSuffix};";
+      };
+    in
+    externalPeerBlock defaultPreference normalizedPeer;
 
   iBgpPeerBlock =
     defaultPreference: peer:
@@ -150,8 +170,36 @@ let
         if !is_valid_network() then reject;
 
         # Normal announcements
-        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
-        if is_upstream_ipv6_bgp_net() then accept;
+        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
+            accept;
+        }
+        if is_upstream_ipv6_bgp_net() then {
+            accept;
+        }
+
+        reject;
+    }
+
+    filter locix_v6_export_scrub_private_asn {
+        # Blackhole announcements
+        if is_rtbh_allowed_net() then {
+            bgp_community.delete([ RTBH_COMMUNITY ]);
+            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+            bgp_large_community.add(LOCIX_BH);
+${scrubPrivateAsPathLine}
+            accept;
+        }
+        if !is_valid_network() then reject;
+
+        # Normal announcements
+        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
+${scrubPrivateAsPathLine}
+            accept;
+        }
+        if is_upstream_ipv6_bgp_net() then {
+${scrubPrivateAsPathLine}
+            accept;
+        }
 
         reject;
     }
@@ -185,22 +233,50 @@ let
         }
         if !is_valid_network() then reject;
 
-        if source = RTS_STATIC && net ~ MY_IPV4_NETSET then accept;
-        if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then accept;
+        if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
+            accept;
+        }
+        if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
+            accept;
+        }
+
+        reject;
+    }
+
+    filter locix_v4_export_scrub_private_asn {
+        # Blackhole announcements
+        if is_rtbh_allowed_net() then {
+            bgp_community.delete([ RTBH_COMMUNITY ]);
+            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+            bgp_large_community.add(LOCIX_BH);
+${scrubPrivateAsPathLine}
+            accept;
+        }
+        if !is_valid_network() then reject;
+
+        if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
+${scrubPrivateAsPathLine}
+            accept;
+        }
+        if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
+${scrubPrivateAsPathLine}
+            accept;
+        }
 
         reject;
     }
   '';
 
   locixTemplate =
-    family: locix:
+    family: scrub: locix:
     let
       local = if family == "ipv4" then locix.localIPv4 else locix.localIPv6;
       filterPrefix = if family == "ipv4" then "v4" else "v6";
       preference = locix.preference or externalBgpPreference;
+      scrubSuffix = scrubPrivateAsPathFilterSuffix scrub;
     in
     ''
-      template bgp locix_rs_${filterPrefix} {
+      template bgp locix_rs_${filterPrefix}${scrubSuffix} {
           local ${local} as MY_AS;
           neighbor as LOCIX_AS;
 
@@ -213,7 +289,7 @@ let
           ${family} {
               preference ${toString preference};
               import filter locix_${filterPrefix}_import;
-              export filter locix_${filterPrefix}_export;
+              export filter locix_${filterPrefix}_export${scrubSuffix};
               import keep filtered;
               next hop self ibgp;
           };
@@ -223,7 +299,11 @@ let
   locixPeerBlock =
     family: peer:
     let
-      template = if family == "ipv4" then "locix_rs_v4" else "locix_rs_v6";
+      template =
+        if family == "ipv4" then
+          "locix_rs_v4${scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer)}"
+        else
+          "locix_rs_v6${scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer)}";
     in
     ''
       protocol bgp ${peer.protocolName} from ${template} {
@@ -485,6 +565,10 @@ let
       define MY_AS = ${toString b.myAs};
     ''
     + rtbhConstants
+    + ''
+
+      define PRIVATE_ASNS = [ 64512..65534, 4200000000..4294967294 ];
+    ''
     + lib.optionalString b.includeLocixFilters ''
 
       define LOCIX_AS = 202409;
@@ -674,8 +758,26 @@ let
       filter filter_to_upstream {
           if is_rtbh_allowed_net() then reject;
           if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then accept;
-          if is_upstream_ipv6_bgp_net() then accept;
+          if (is_my_net() && source ~ [RTS_STATIC]) then {
+              accept;
+          }
+          if is_upstream_ipv6_bgp_net() then {
+              accept;
+          }
+          reject;
+      }
+
+      filter filter_to_upstream_scrub_private_asn {
+          if is_rtbh_allowed_net() then reject;
+          if !is_valid_network() then reject;
+          if (is_my_net() && source ~ [RTS_STATIC]) then {
+${scrubPrivateAsPathLine}
+              accept;
+          }
+          if is_upstream_ipv6_bgp_net() then {
+${scrubPrivateAsPathLine}
+              accept;
+          }
           reject;
       }
 
@@ -685,8 +787,30 @@ let
               accept;
           }
           if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then accept;
-          if is_upstream_ipv6_bgp_net() then accept;
+          if (is_my_net() && source ~ [RTS_STATIC]) then {
+              accept;
+          }
+          if is_upstream_ipv6_bgp_net() then {
+              accept;
+          }
+          reject;
+      }
+
+      filter filter_to_upstream_with_rtbh_scrub_private_asn {
+          if is_rtbh_allowed_net() then {
+              bgp_large_community.add(RTBH_LC);
+${scrubPrivateAsPathLine}
+              accept;
+          }
+          if !is_valid_network() then reject;
+          if (is_my_net() && source ~ [RTS_STATIC]) then {
+${scrubPrivateAsPathLine}
+              accept;
+          }
+          if is_upstream_ipv6_bgp_net() then {
+${scrubPrivateAsPathLine}
+              accept;
+          }
           reject;
       }
 
@@ -730,6 +854,14 @@ let
           if !is_valid_network() then reject;
           if net.type = NET_IP4 && net.len > 24 then reject;
           if net.type = NET_IP6 && net.len > 48 then reject;
+          accept;
+      }
+
+      filter filter_to_route_collector_scrub_private_asn {
+          if !is_valid_network() then reject;
+          if net.type = NET_IP4 && net.len > 24 then reject;
+          if net.type = NET_IP6 && net.len > 48 then reject;
+${scrubPrivateAsPathLine}
           accept;
       }
 
@@ -786,19 +918,23 @@ let
           + lib.optionalString (b.routeCollectors != [ ]) (
             "\n"
             + section "Route Collector"
-            + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.routeCollectors
+            + lib.concatMapStringsSep "\n" (routeCollectorPeerBlock externalBgpPreference) b.routeCollectors
           )
           + lib.optionalString (b.locix.ipv6Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv6)"
-            + locixTemplate "ipv6" b.locix
+            + locixTemplate "ipv6" false b.locix
+            + "\n"
+            + locixTemplate "ipv6" true b.locix
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv6") b.locix.ipv6Peers
           )
           + lib.optionalString (b.locix.ipv4Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv4)"
-            + locixTemplate "ipv4" b.locix
+            + locixTemplate "ipv4" false b.locix
+            + "\n"
+            + locixTemplate "ipv4" true b.locix
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv4") b.locix.ipv4Peers
           )
