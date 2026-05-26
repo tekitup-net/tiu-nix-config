@@ -329,7 +329,7 @@ in
           asNumber = 4277667365;
           netsV4 = {
             name = "VMBR0_NETS_V4";
-            prefixes = [ "191.96.88.17/32+" ];
+            prefixes = [ "191.96.88.18/31+" ];
           };
           netsV6 = {
             name = "VMBR0_NETS_V6";
