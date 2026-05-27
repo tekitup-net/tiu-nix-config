@@ -191,16 +191,13 @@ in
     content = ''
       chain input {
         type filter hook input priority filter; policy accept;
-        iifname "peer_vmbr0"   ip daddr 169.254.0.0/16 ip daddr != 169.254.1.12/30 drop
-        iifname "peer_bentgnu" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.8/30  drop
-        iifname "peer_chrydel" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.4/30  drop
+        iifname "peer_vmbr0" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.12/30 drop
       }
 
       chain forward {
         type filter hook forward priority filter; policy accept;
-        iifname { "peer_tekitup", "peer_bentgnu", "peer_chrydel", "peer_vmbr0" }
-        oifname { "peer_tekitup", "peer_bentgnu", "peer_chrydel", "peer_vmbr0" }
-        drop
+        iifname "peer_vmbr0" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.12/30 drop
+        iifname { "peer_tekitup", "peer_bentgnu", "peer_chrydel" } oifname "peer_vmbr0" drop
       }
     '';
   };
