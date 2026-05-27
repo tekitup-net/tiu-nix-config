@@ -124,7 +124,7 @@ in
         matchConfig.Name = "peer_vmbr0";
         addresses = [
           { Address = "fe80::102:1/64"; }
-          { Address = "169.254.1.13/30"; Scope = "link"; }
+          { Address = "169.254.1.13/30"; }
         ];
       };
     };
@@ -185,6 +185,17 @@ in
   };
 
   tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-mlh1 // { enable = true; };
+
+  networking.nftables.tables."peer-isolation" = {
+    family = "inet";
+    content = ''
+      chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "peer_vmbr0" oifname { "peer_tekitup", "peer_bentgnu", "peer_chrydel" } drop
+        iifname { "peer_tekitup", "peer_bentgnu", "peer_chrydel" } oifname "peer_vmbr0" drop
+      }
+    '';
+  };
 
   tiu.bird = {
     enable = true;
