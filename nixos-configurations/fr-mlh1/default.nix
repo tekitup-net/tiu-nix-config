@@ -124,7 +124,7 @@ in
         matchConfig.Name = "peer_vmbr0";
         addresses = [
           { Address = "fe80::102:1/64"; }
-          { Address = "169.254.1.13/30"; }
+          { Address = "169.254.1.13/30"; Scope = "link"; }
         ];
       };
     };
