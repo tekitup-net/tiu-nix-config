@@ -25,7 +25,7 @@ let
   scrubPrivateAsPath = peer: peer.scrubPrivateAsPath or true;
   scrubPrivateAsPathFilterSuffix = enabled: lib.optionalString enabled "_scrub_private_asn";
   scrubPrivateAsPathLine = ''
-            if defined(bgp_path) then bgp_path.delete(PRIVATE_ASNS);
+    if defined(bgp_path) then bgp_path.delete(PRIVATE_ASNS);
   '';
 
   commonBgpOptions =
@@ -92,11 +92,14 @@ let
     defaultPreference: peer:
     let
       hasExportLine = peer ? exportLine;
-      defaultLikeExportLine = hasExportLine && peer.exportLine == "export filter filter_to_route_collector;";
+      defaultLikeExportLine =
+        hasExportLine && peer.exportLine == "export filter filter_to_route_collector;";
       scrubSuffix = scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer);
-      normalizedPeer = peer // lib.optionalAttrs (!hasExportLine || defaultLikeExportLine) {
-        exportLine = "export filter filter_to_route_collector${scrubSuffix};";
-      };
+      normalizedPeer =
+        peer
+        // lib.optionalAttrs (!hasExportLine || defaultLikeExportLine) {
+          exportLine = "export filter filter_to_route_collector${scrubSuffix};";
+        };
     in
     externalPeerBlock defaultPreference normalizedPeer;
 
@@ -137,134 +140,134 @@ let
     '';
 
   locixFilters = ''
-    # LocIX IPv6 IMPORT filter
-    # - Accept normal routes
-    # - Accept /128 only if blackhole
-    filter locix_v6_import {
-        if net = ::/0 then reject;
-        if !is_valid_network() then reject;
+        # LocIX IPv6 IMPORT filter
+        # - Accept normal routes
+        # - Accept /128 only if blackhole
+        filter locix_v6_import {
+            if net = ::/0 then reject;
+            if !is_valid_network() then reject;
 
-        # Blackhole routes
-        if bgp_large_community ~ [ LOCIX_BH ] then {
-          if net.len != 128 then reject;
-          dest = RTD_BLACKHOLE;
-          accept;
-        }
+            # Blackhole routes
+            if bgp_large_community ~ [ LOCIX_BH ] then {
+              if net.len != 128 then reject;
+              dest = RTD_BLACKHOLE;
+              accept;
+            }
 
-        accept;
-    }
-
-    # LocIX IPv6 EXPORT filter
-    # - Export static own prefixes
-    # - Export BGP-learned customer prefixes up to /48
-    # - Export accepted RTBH blackholes
-    # - Preserve all LocIX communities
-    filter locix_v6_export {
-        # Blackhole announcements
-        if is_rtbh_allowed_net() then {
-            bgp_community.delete([ RTBH_COMMUNITY ]);
-            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-            bgp_large_community.add(LOCIX_BH);
-            accept;
-        }
-        if !is_valid_network() then reject;
-
-        # Normal announcements
-        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
-            accept;
-        }
-        if is_upstream_ipv6_bgp_net() then {
             accept;
         }
 
-        reject;
-    }
+        # LocIX IPv6 EXPORT filter
+        # - Export static own prefixes
+        # - Export BGP-learned customer prefixes up to /48
+        # - Export accepted RTBH blackholes
+        # - Preserve all LocIX communities
+        filter locix_v6_export {
+            # Blackhole announcements
+            if is_rtbh_allowed_net() then {
+                bgp_community.delete([ RTBH_COMMUNITY ]);
+                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+                bgp_large_community.add(LOCIX_BH);
+                accept;
+            }
+            if !is_valid_network() then reject;
 
-    filter locix_v6_export_scrub_private_asn {
-        # Blackhole announcements
-        if is_rtbh_allowed_net() then {
-            bgp_community.delete([ RTBH_COMMUNITY ]);
-            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-            bgp_large_community.add(LOCIX_BH);
-${scrubPrivateAsPathLine}
-            accept;
-        }
-        if !is_valid_network() then reject;
+            # Normal announcements
+            if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
+                accept;
+            }
+            if is_upstream_ipv6_bgp_net() then {
+                accept;
+            }
 
-        # Normal announcements
-        if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
-${scrubPrivateAsPathLine}
-            accept;
-        }
-        if is_upstream_ipv6_bgp_net() then {
-${scrubPrivateAsPathLine}
-            accept;
-        }
-
-        reject;
-    }
-
-    # LocIX IPv4 IMPORT filter
-    # - Accept normal routes
-    # - Accept /32 only if blackhole
-    filter locix_v4_import {
-        if net = 0.0.0.0/0 then reject;
-        if !is_valid_network() then reject;
-
-        # Blackhole routes
-        if bgp_large_community ~ [ LOCIX_BH ] then {
-          if net.len != 32 then reject;
-          dest = RTD_BLACKHOLE;
-          accept;
+            reject;
         }
 
-        accept;
-    }
+        filter locix_v6_export_scrub_private_asn {
+            # Blackhole announcements
+            if is_rtbh_allowed_net() then {
+                bgp_community.delete([ RTBH_COMMUNITY ]);
+                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+                bgp_large_community.add(LOCIX_BH);
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
+            if !is_valid_network() then reject;
 
-    # LocIX IPv4 EXPORT filter
-    # - Preserve all LocIX communities
-    filter locix_v4_export {
-        # Blackhole announcements
-        if is_rtbh_allowed_net() then {
-            bgp_community.delete([ RTBH_COMMUNITY ]);
-            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-            bgp_large_community.add(LOCIX_BH);
-            accept;
-        }
-        if !is_valid_network() then reject;
+            # Normal announcements
+            if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
+            if is_upstream_ipv6_bgp_net() then {
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
 
-        if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
-            accept;
-        }
-        if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
-            accept;
+            reject;
         }
 
-        reject;
-    }
+        # LocIX IPv4 IMPORT filter
+        # - Accept normal routes
+        # - Accept /32 only if blackhole
+        filter locix_v4_import {
+            if net = 0.0.0.0/0 then reject;
+            if !is_valid_network() then reject;
 
-    filter locix_v4_export_scrub_private_asn {
-        # Blackhole announcements
-        if is_rtbh_allowed_net() then {
-            bgp_community.delete([ RTBH_COMMUNITY ]);
-            bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-            bgp_large_community.add(LOCIX_BH);
-${scrubPrivateAsPathLine}
-            accept;
-        }
-        if !is_valid_network() then reject;
+            # Blackhole routes
+            if bgp_large_community ~ [ LOCIX_BH ] then {
+              if net.len != 32 then reject;
+              dest = RTD_BLACKHOLE;
+              accept;
+            }
 
-        if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
-${scrubPrivateAsPathLine}
-            accept;
-        }
-        if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
-${scrubPrivateAsPathLine}
             accept;
         }
 
-        reject;
-    }
+        # LocIX IPv4 EXPORT filter
+        # - Preserve all LocIX communities
+        filter locix_v4_export {
+            # Blackhole announcements
+            if is_rtbh_allowed_net() then {
+                bgp_community.delete([ RTBH_COMMUNITY ]);
+                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+                bgp_large_community.add(LOCIX_BH);
+                accept;
+            }
+            if !is_valid_network() then reject;
+
+            if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
+                accept;
+            }
+            if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
+                accept;
+            }
+
+            reject;
+        }
+
+        filter locix_v4_export_scrub_private_asn {
+            # Blackhole announcements
+            if is_rtbh_allowed_net() then {
+                bgp_community.delete([ RTBH_COMMUNITY ]);
+                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
+                bgp_large_community.add(LOCIX_BH);
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
+            if !is_valid_network() then reject;
+
+            if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
+            if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
+    ${scrubPrivateAsPathLine}
+                accept;
+            }
+
+            reject;
+        }
   '';
 
   locixTemplate =
@@ -754,116 +757,118 @@ ${scrubPrivateAsPathLine}
     ''
     + section "Filters"
     + ''
-      # Announce own static prefixes and tagged customer IPv6 prefixes up to /48 upstream
-      filter filter_to_upstream {
-          if is_rtbh_allowed_net() then reject;
-          if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then {
-              accept;
-          }
-          if is_upstream_ipv6_bgp_net() then {
-              accept;
-          }
-          reject;
-      }
+            # Announce own static prefixes and tagged customer IPv6 prefixes up to /48 upstream
+            filter filter_to_upstream {
+                if is_rtbh_allowed_net() then reject;
+                if !is_valid_network() then reject;
+                if (is_my_net() && source ~ [RTS_STATIC]) then {
+                    accept;
+                }
+                if is_upstream_ipv6_bgp_net() then {
+                    accept;
+                }
+                reject;
+            }
 
-      filter filter_to_upstream_scrub_private_asn {
-          if is_rtbh_allowed_net() then reject;
-          if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then {
-${scrubPrivateAsPathLine}
-              accept;
-          }
-          if is_upstream_ipv6_bgp_net() then {
-${scrubPrivateAsPathLine}
-              accept;
-          }
-          reject;
-      }
+            filter filter_to_upstream_scrub_private_asn {
+                if is_rtbh_allowed_net() then reject;
+                if !is_valid_network() then reject;
+                if (is_my_net() && source ~ [RTS_STATIC]) then {
+      ${scrubPrivateAsPathLine}
+                    accept;
+                }
+                if is_upstream_ipv6_bgp_net() then {
+      ${scrubPrivateAsPathLine}
+                    accept;
+                }
+                reject;
+            }
 
-      filter filter_to_upstream_with_rtbh {
-          if is_rtbh_allowed_net() then {
-              bgp_large_community.add(RTBH_LC);
-              accept;
-          }
-          if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then {
-              accept;
-          }
-          if is_upstream_ipv6_bgp_net() then {
-              accept;
-          }
-          reject;
-      }
+            filter filter_to_upstream_with_rtbh {
+                if is_rtbh_allowed_net() then {
+                    bgp_large_community.add(RTBH_LC);
+                    accept;
+                }
+                if !is_valid_network() then reject;
+                if (is_my_net() && source ~ [RTS_STATIC]) then {
+                    accept;
+                }
+                if is_upstream_ipv6_bgp_net() then {
+                    accept;
+                }
+                reject;
+            }
 
-      filter filter_to_upstream_with_rtbh_scrub_private_asn {
-          if is_rtbh_allowed_net() then {
-              bgp_large_community.add(RTBH_LC);
-${scrubPrivateAsPathLine}
-              accept;
-          }
-          if !is_valid_network() then reject;
-          if (is_my_net() && source ~ [RTS_STATIC]) then {
-${scrubPrivateAsPathLine}
-              accept;
-          }
-          if is_upstream_ipv6_bgp_net() then {
-${scrubPrivateAsPathLine}
-              accept;
-          }
-          reject;
-      }
+            filter filter_to_upstream_with_rtbh_scrub_private_asn {
+                if is_rtbh_allowed_net() then {
+                    bgp_large_community.add(RTBH_LC);
+      ${scrubPrivateAsPathLine}
+                    accept;
+                }
+                if !is_valid_network() then reject;
+                if (is_my_net() && source ~ [RTS_STATIC]) then {
+      ${scrubPrivateAsPathLine}
+                    accept;
+                }
+                if is_upstream_ipv6_bgp_net() then {
+      ${scrubPrivateAsPathLine}
+                    accept;
+                }
+                reject;
+            }
 
-      # Never install defaults learned from transit/private upstream sessions.
-      filter filter_from_upstream_ipv4 {
-          if net = 0.0.0.0/0 then reject;
-          if !is_valid_network() then reject;
-          accept;
-      }
+            # Never install defaults learned from transit/private upstream sessions.
+            filter filter_from_upstream_ipv4 {
+                if net = 0.0.0.0/0 then reject;
+                if net.len > 24 then reject;
+                if !is_valid_network() then reject;
+                accept;
+            }
 
-      filter filter_from_upstream_ipv6 {
-          if net = ::/0 then reject;
-          if !is_valid_network() then reject;
-          accept;
-      }
+            filter filter_from_upstream_ipv6 {
+                if net = ::/0 then reject;
+                if net.len > 48 then reject;
+                if !is_valid_network() then reject;
+                accept;
+            }
 
-      filter filter_from_ibgp {
-          if has_rtbh_community() then {
-              if is_my_backbone_net() then reject;
-              if is_my_net() && is_rtbh_prefix_len() then {
-                  dest = RTD_BLACKHOLE;
-                  bgp_large_community.add(RTBH_LC);
-                  accept;
-              }
-              reject;
-          }
-          if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
-          reject;
-      }
+            filter filter_from_ibgp {
+                if has_rtbh_community() then {
+                    if is_my_backbone_net() then reject;
+                    if is_my_net() && is_rtbh_prefix_len() then {
+                        dest = RTD_BLACKHOLE;
+                        bgp_large_community.add(RTBH_LC);
+                        accept;
+                    }
+                    reject;
+                }
+                if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+                reject;
+            }
 
-      filter filter_to_ibgp {
-          if is_rtbh_allowed_net() then {
-              bgp_large_community.add(RTBH_LC);
-              accept;
-          }
-          if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
-          reject;
-      }
+            filter filter_to_ibgp {
+                if is_rtbh_allowed_net() then {
+                    bgp_large_community.add(RTBH_LC);
+                    accept;
+                }
+                if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+                reject;
+            }
 
-      filter filter_to_route_collector {
-          if !is_valid_network() then reject;
-          if net.type = NET_IP4 && net.len > 24 then reject;
-          if net.type = NET_IP6 && net.len > 48 then reject;
-          accept;
-      }
+            filter filter_to_route_collector {
+                if !is_valid_network() then reject;
+                if net.type = NET_IP4 && net.len > 24 then reject;
+                if net.type = NET_IP6 && net.len > 48 then reject;
+                accept;
+            }
 
-      filter filter_to_route_collector_scrub_private_asn {
-          if !is_valid_network() then reject;
-          if net.type = NET_IP4 && net.len > 24 then reject;
-          if net.type = NET_IP6 && net.len > 48 then reject;
-${scrubPrivateAsPathLine}
-          accept;
-      }
+            filter filter_to_route_collector_scrub_private_asn {
+                if !is_valid_network() then reject;
+                if net.type = NET_IP4 && net.len > 24 then reject;
+                if net.type = NET_IP6 && net.len > 48 then reject;
+      ${scrubPrivateAsPathLine}
+                accept;
+            }
 
     ''
     + lib.optionalString b.includeLocixFilters (locixFilters + "\n")
