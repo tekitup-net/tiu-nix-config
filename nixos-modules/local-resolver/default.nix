@@ -20,9 +20,9 @@
 
     resolved = {
       enable = false;
-      extraConfig = ''
-        MulticastDNS=off
-      '';
+      # extraConfig = ''
+      #   MulticastDNS=off
+      # '';
     };
   };
   networking.nameservers = [ "127.0.0.1" ];
