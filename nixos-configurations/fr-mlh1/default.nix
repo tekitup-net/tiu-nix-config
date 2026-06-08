@@ -44,6 +44,12 @@ in
     networks = {
       "30-management" = {
         matchConfig.PermanentMACAddress = "bc:24:11:81:f2:34";
+        networkConfig = {
+          MulticastDNS = true;
+          IPv6AcceptRA = true;
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "10.30.10.217/24"; }
         ];
@@ -51,6 +57,10 @@ in
 
       "30-wan" = {
         matchConfig.PermanentMACAddress = "bc:24:11:92:6a:ed";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "10.66.86.17/24"; }
           { Address = "2001:861:4f46:24b0::17/64"; }
@@ -90,6 +100,10 @@ in
           PermanentMACAddress = "bc:24:11:3f:d2:cb";
           Kind = "!vlan";
         };
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         networkConfig.VLAN = [
           "peer_tekitup"
           "peer_bentgnu"
@@ -100,6 +114,10 @@ in
 
       "30-peer-tekitup" = {
         matchConfig.Name = "peer_tekitup";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "fe80::110:1/64"; }
         ];
@@ -107,6 +125,10 @@ in
 
       "30-peer-bentgnu" = {
         matchConfig.Name = "peer_bentgnu";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "fe80::100:1/64"; }
           { Address = "169.254.1.9/30"; }
@@ -115,6 +137,10 @@ in
 
       "30-peer-chrydel" = {
         matchConfig.Name = "peer_chrydel";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "169.254.1.5/30"; }
         ];
@@ -122,6 +148,10 @@ in
 
       "30-peer-vmbr0" = {
         matchConfig.Name = "peer_vmbr0";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "fe80::102:1/64"; }
           { Address = "169.254.1.13/30"; }

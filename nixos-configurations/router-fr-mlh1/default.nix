@@ -42,6 +42,13 @@
     networks = {
       "30-management" = {
         matchConfig.PermanentMACAddress = "bc:24:11:79:d9:c1";
+        networkConfig = {
+          MulticastDNS = true;
+          IPv6AcceptRA = true;
+          LLDP = true;
+          EmitLLDP = true;
+        };
+
         addresses = [
           { Address = "10.30.10.218/24"; }
         ];
@@ -52,6 +59,10 @@
           PermanentMACAddress = "bc:24:11:77:66:07";
           Kind = "!vlan";
         };
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         networkConfig.VLAN = [
           "peer_fr_mlh1"
           "opnsense_wan"
@@ -61,6 +72,10 @@
 
       "30-peer-fr-mlh1" = {
         matchConfig.Name = "peer_fr_mlh1";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "fe80::110:2/64"; }
         ];
@@ -68,6 +83,10 @@
 
       "30-vm-191-126" = {
         matchConfig.Name = "vm_191_126";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "169.254.1.9/32"; }
         ];
@@ -82,6 +101,10 @@
 
       "30-opnsense-wan" = {
         matchConfig.Name = "opnsense_wan";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
         addresses = [
           { Address = "169.254.1.1/30"; }
           { Address = "fe80::200:1/64"; }
