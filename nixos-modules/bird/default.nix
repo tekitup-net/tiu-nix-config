@@ -107,6 +107,7 @@ let
     defaultPreference: peer:
     let
       preference = peer.preference or defaultPreference;
+      bfd = peer.bfd or true;
     in
     ''
       protocol bgp ${peer.protocolName} {
@@ -115,6 +116,7 @@ let
           enable extended messages on;
           graceful restart on;
           multihop;
+          ${lib.optionalString bfd "bfd;"}
 
           strict bind on;
           free bind on;
@@ -483,6 +485,28 @@ let
       }
     '';
 
+  backboneBfdProtocol =
+    b:
+    let
+      bfd = b.bfd or { };
+      interval = bfd.interval or "300 ms";
+      multiplier = bfd.multiplier or 5;
+      idleTxInterval = bfd.idleTxInterval or "1 s";
+    in
+    lib.optionalString (bfd.enable or true) (
+      section "BFD"
+      + ''
+        protocol bfd {
+            multihop {
+                interval ${interval};
+                idle tx interval ${idleTxInterval};
+                multiplier ${toString multiplier};
+            };
+        }
+
+      ''
+    );
+
   customerImperativeRtbhProtocols =
     c:
     let
@@ -705,11 +729,7 @@ let
           route ::/0 blackhole;
       }
     ''
-    + ''
-
-      #protocol bfd {}
-
-    ''
+    + backboneBfdProtocol b
     + section "Functions"
     + ''
       function is_my_net() -> bool {
