@@ -159,7 +159,85 @@ let
       oifname ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
     ''
   ) mssClampInterfaces;
-in
+
+  peerSourceFilterSetName =
+    name: family:
+    "peer_source_${lib.replaceStrings [ "-" "." ":" ] [ "_" "_" "_" ] name}_${family}_sources";
+  peerSourceFilterSets = lib.concatStringsSep "\n" (
+    lib.flatten (
+      lib.mapAttrsToList (
+        name: peer:
+        [
+          (lib.optionalString (peer.ipv4Sources != [ ]) ''
+            set ${peerSourceFilterSetName name "ipv4"} {
+              type ipv4_addr
+              flags interval
+              elements = { ${lib.concatStringsSep ", " peer.ipv4Sources} }
+            }
+          '')
+          (lib.optionalString (peer.ipv6Sources != [ ]) ''
+            set ${peerSourceFilterSetName name "ipv6"} {
+              type ipv6_addr
+              flags interval
+              elements = { ${lib.concatStringsSep ", " peer.ipv6Sources} }
+            }
+          '')
+        ]
+      ) cfg.firewall.peerSourceFilters
+    )
+  );
+  peerSourceFilterRules = lib.concatStringsSep "\n" (
+    lib.flatten (
+      lib.mapAttrsToList (
+        name: peer:
+        let
+          nftInterface = builtins.toJSON peer.interface;
+          ipv4SetName = peerSourceFilterSetName name "ipv4";
+          ipv6SetName = peerSourceFilterSetName name "ipv6";
+        in
+        [
+          (
+            if peer.ipv4Sources == [ ] then
+              ''iifname ${nftInterface} meta nfproto ipv4 drop''
+            else
+              ''iifname ${nftInterface} meta nfproto ipv4 ip saddr != @${ipv4SetName} drop''
+          )
+          (
+            if peer.ipv6Sources == [ ] then
+              ''iifname ${nftInterface} meta nfproto ipv6 drop''
+            else
+              ''iifname ${nftInterface} meta nfproto ipv6 ip6 saddr != @${ipv6SetName} drop''
+          )
+        ]
+      ) cfg.firewall.peerSourceFilters
+    )
+  );
+  peerLinkLocalIsolationSetName =
+    name:
+    "peer_link_local_${lib.replaceStrings [ "-" "." ":" ] [ "_" "_" "_" ] name}_ipv4_destinations";
+  peerLinkLocalIsolationSets = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      name: peer:
+      ''
+        set ${peerLinkLocalIsolationSetName name} {
+          type ipv4_addr
+          flags interval
+          elements = { ${lib.concatStringsSep ", " peer.ipv4AllowedDestinations} }
+        }
+      ''
+    ) cfg.firewall.peerLinkLocalIsolation
+  );
+  peerLinkLocalIsolationRules = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      name: peer:
+      let
+        nftInterface = builtins.toJSON peer.interface;
+        ipv4SetName = peerLinkLocalIsolationSetName name;
+      in
+      ''iifname ${nftInterface} ip daddr 169.254.0.0/16 ip daddr != @${ipv4SetName} drop''
+    ) cfg.firewall.peerLinkLocalIsolation
+  );
+ in
 {
   options.tiu.networkFabric = {
     enable = lib.mkEnableOption "shared network fabric generation";
@@ -319,6 +397,42 @@ in
         type = lib.types.listOf lib.types.port;
         default = [ ];
       };
+      peerSourceFilters = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              interface = lib.mkOption { type = lib.types.str; };
+              ipv4Sources = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = "Allowed IPv4 source prefixes for packets ingressing from this peer.";
+              };
+              ipv6Sources = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = "Allowed IPv6 source prefixes for packets ingressing from this peer.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Ingress source-prefix filters for peering interfaces.";
+      };
+      peerLinkLocalIsolation = lib.mkOption {
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              interface = lib.mkOption { type = lib.types.str; };
+              ipv4AllowedDestinations = lib.mkOption {
+                type = lib.types.nonEmptyListOf lib.types.str;
+                description = "Allowed IPv4 link-local destination prefixes for packets ingressing from this peer.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "Ingress destination filters that keep IPv4 link-local peering ranges isolated per interface.";
+      };
     };
 
     forwarding = {
@@ -372,6 +486,38 @@ in
     networking = {
       interfaces = if cfg.forceInterfaces then lib.mkForce cfg.interfaces else cfg.interfaces;
       firewall.allowedUDPPorts = firewallUdpPorts;
+      nftables.tables."peer-source-filter" = lib.mkIf (cfg.firewall.peerSourceFilters != { }) {
+        family = "inet";
+        content = ''
+          ${peerSourceFilterSets}
+
+          chain input {
+            type filter hook input priority filter; policy accept;
+          ${peerSourceFilterRules}
+          }
+
+          chain forward {
+            type filter hook forward priority filter; policy accept;
+          ${peerSourceFilterRules}
+          }
+        '';
+      };
+      nftables.tables."peer-isolation" = lib.mkIf (cfg.firewall.peerLinkLocalIsolation != { }) {
+        family = "inet";
+        content = ''
+          ${peerLinkLocalIsolationSets}
+
+          chain input {
+            type filter hook input priority filter; policy accept;
+          ${peerLinkLocalIsolationRules}
+          }
+
+          chain forward {
+            type filter hook forward priority filter; policy accept;
+          ${peerLinkLocalIsolationRules}
+          }
+        '';
+      };
       nftables.tables."mss-clamp" = lib.mkIf (cfg.mssClamp.enable && mssClampInterfaces != [ ]) {
         family = "inet";
         content = ''

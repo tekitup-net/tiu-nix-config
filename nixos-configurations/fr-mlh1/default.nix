@@ -27,7 +27,62 @@ in
     enable = true;
     forceInterfaces = true;
     interfaces = { };
-    firewall.extraUDPPorts = [ 3784 ];
+    firewall = {
+      extraUDPPorts = [ 3784 ];
+      peerSourceFilters = {
+        tekitup = {
+          interface = "peer_tekitup";
+          ipv4Sources = [ "191.96.88.0/25" ];
+          ipv6Sources = [
+            "2a0c:b641:891::/48"
+            "fe80::110:2"
+          ];
+        };
+        bentgnu = {
+          interface = "peer_bentgnu";
+          ipv4Sources = [
+            "191.96.88.16"
+            "169.254.1.8/30"
+          ];
+          ipv6Sources = [
+            "2a0c:b641:89b::/48"
+            "fe80::100:2"
+          ];
+        };
+        chrydel = {
+          interface = "peer_chrydel";
+          ipv4Sources = [
+            "191.96.88.128/25"
+            "169.254.1.4/30"
+          ];
+        };
+        vmbr0 = {
+          interface = "peer_vmbr0";
+          ipv4Sources = [
+            "191.96.88.18/31"
+            "169.254.1.12/30"
+          ];
+          ipv6Sources = [
+            "2a0c:b641:899::/48"
+            "fe80::102:2"
+          ];
+        };
+      };
+      peerLinkLocalIsolation = {
+        bentgnu = {
+          interface = "peer_bentgnu";
+          ipv4AllowedDestinations = [ "169.254.1.8/30" ];
+        };
+        chrydel = {
+          interface = "peer_chrydel";
+          ipv4AllowedDestinations = [ "169.254.1.4/30" ];
+        };
+        vmbr0 = {
+          interface = "peer_vmbr0";
+          ipv4AllowedDestinations = [ "169.254.1.12/30" ];
+        };
+      };
+    };
     forwarding.manageForeignNextHops = false;
 
     dummyInterfaces.loopback = {
@@ -215,25 +270,6 @@ in
   };
 
   tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-mlh1 // { enable = true; };
-
-  networking.nftables.tables."peer-isolation" = {
-    family = "inet";
-    content = ''
-      chain input {
-        type filter hook input priority filter; policy accept;
-        iifname "peer_vmbr0"   ip daddr 169.254.0.0/16 ip daddr != 169.254.1.12/30 drop
-        iifname "peer_bentgnu" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.8/30  drop
-        iifname "peer_chrydel" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.4/30  drop
-      }
-
-      chain forward {
-        type filter hook forward priority filter; policy accept;
-        iifname "peer_vmbr0"   ip daddr 169.254.0.0/16 ip daddr != 169.254.1.12/30 drop
-        iifname "peer_bentgnu" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.8/30  drop
-        iifname "peer_chrydel" ip daddr 169.254.0.0/16 ip daddr != 169.254.1.4/30  drop
-      }
-    '';
-  };
 
   tiu.bird = {
     enable = true;
