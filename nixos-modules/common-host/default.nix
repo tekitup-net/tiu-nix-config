@@ -7,12 +7,19 @@
 }:
 let
   cfg = config.tiu.commonHost;
+  fail2banPrefixHelper = pkgs.writeScriptBin "fail2ban-nft-prefix" ''
+    #!${pkgs.fail2ban}/bin/fail2ban-python
+    ${builtins.readFile ./nftables-prefix.py}
+  '';
   fail2banWithPrefixAction = pkgs.symlinkJoin {
     name = "fail2ban-with-prefix-action";
-    paths = [ pkgs.fail2ban ];
+    paths = [
+      pkgs.fail2ban
+      fail2banPrefixHelper
+    ];
     postBuild = ''
-      install -Dm0444 ${./nftables-prefix.py} \
-        "$out/etc/fail2ban/action.d/nftables-prefix.py"
+      install -Dm0444 ${./nftables-prefix.conf} \
+        "$out/etc/fail2ban/action.d/nftables-prefix.conf"
     '';
   };
 in
@@ -192,7 +199,7 @@ in
           maxtime = "7d";
         };
         jails.sshd.settings = {
-          action = "nftables-prefix.py[port=22, threshold=256, max_exact=65536, max_prefix=4096]";
+          action = "nftables-prefix[port=22, threshold=256, max_exact=65536, max_prefix=4096, max_state=262144]";
           mode = "aggressive";
           findtime = "10m";
         };
