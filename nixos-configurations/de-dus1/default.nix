@@ -4,6 +4,8 @@ let
 in
 {
   imports = [
+    (inputs.nixpkgs.outPath + "/nixos/modules/profiles/headless.nix")
+    (inputs.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
     inputs.self.diskoConfigurations.de-dus1
     inputs.self.nixosModules."common-host"
     inputs.self.nixosModules."local-resolver"
@@ -21,6 +23,11 @@ in
   tiu.periodicCurl = {
     enable = true;
     url = "https://status.tekitup.net/ext/heartbeat/pop-dusseldorf-1:quizzical-brown-compassionate-hofstadter";
+  };
+
+  boot.loader.grub = {
+    copyKernels = true;
+    enable = true;
   };
 
   tiu.networkFabric = {
