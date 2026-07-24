@@ -41,7 +41,6 @@
             size = "2G";
             content = {
               type = "swap";
-              discardPolicy = "once";
             };
           };
           root = {
