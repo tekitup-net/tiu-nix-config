@@ -16,6 +16,18 @@ let
       }
     ) networks;
 
+  acceptDegradedAsOnline = networks:
+    lib.mapAttrs (
+      _:
+      network:
+      network
+      // {
+        linkConfig = (network.linkConfig or { }) // {
+          RequiredForOnline = (network.linkConfig or { }).RequiredForOnline or "degraded";
+        };
+      }
+    ) networks;
+
   generatedInterfaceNetworks =
     lib.mapAttrs' (
       name: _:
@@ -532,10 +544,12 @@ let
 
     systemd.network = {
       networks = lib.mkMerge [
-        (disableIPv4ReversePathFilter (
-          generatedDummyNetworks // generatedTunnelNetworks // cfg.networks
+        (acceptDegradedAsOnline (
+          disableIPv4ReversePathFilter (
+            generatedDummyNetworks // generatedTunnelNetworks // cfg.networks
+          )
         ))
-        generatedInterfaceNetworks
+        (acceptDegradedAsOnline generatedInterfaceNetworks)
       ];
       netdevs = generatedDummyNetdevs // generatedVlanNetdevs // generatedTunnelNetdevs // cfg.netdevs;
       config = lib.mkIf cfg.forwarding.enable {

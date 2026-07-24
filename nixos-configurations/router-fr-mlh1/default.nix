@@ -24,7 +24,7 @@
     forceInterfaces = true;
     interfaces = { };
     firewall = {
-      enableBfd = false;
+      bfdPorts = [ 3784 ];
       enableBabel = false;
     };
     forwarding.manageForeignNextHops = false;
@@ -153,6 +153,10 @@
       ipv4Aggregate = "191.96.88.64/26";
       ipv6Aggregate = "2a0c:b641:891::/48";
       imperativeRtbh.enable = true;
+      bfd = {
+        enable = true;
+        interface = "peer_fr_mlh1";
+      };
       upstream = {
         local = "fe80::110:2%peer_fr_mlh1";
         neighbor = "fe80::110:1%peer_fr_mlh1";

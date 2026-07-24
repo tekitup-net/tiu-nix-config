@@ -388,6 +388,7 @@ let
           neighbor ${session.neighbor} as ${client.asName};
 
           enable extended messages on;
+          ${lib.optionalString (session.bfd or false) "bfd;"}
 
           direct;
 
@@ -447,7 +448,7 @@ let
               };
               export none;
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
       protocol kernel rtbhv6 {
@@ -467,7 +468,7 @@ let
               };
               export none;
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
       protocol pipe rtbh_pipe_v4 {
@@ -497,7 +498,35 @@ let
       section "BFD"
       + ''
         protocol bfd {
+            interface "*" {
+                interval ${interval};
+                idle tx interval ${idleTxInterval};
+                multiplier ${toString multiplier};
+            };
+
             multihop {
+                interval ${interval};
+                idle tx interval ${idleTxInterval};
+                multiplier ${toString multiplier};
+            };
+        }
+
+      ''
+    );
+
+  customerBfdProtocol =
+    c:
+    let
+      bfd = c.bfd or { };
+      interval = bfd.interval or "300 ms";
+      multiplier = bfd.multiplier or 5;
+      idleTxInterval = bfd.idleTxInterval or "1 s";
+    in
+    lib.optionalString (bfd.enable or false) (
+      section "BFD"
+      + ''
+        protocol bfd {
+            interface "${bfd.interface}" {
                 interval ${interval};
                 idle tx interval ${idleTxInterval};
                 multiplier ${toString multiplier};
@@ -533,7 +562,7 @@ let
               };
               export none;
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
       protocol kernel rtbhv6 {
@@ -553,7 +582,7 @@ let
               };
               export none;
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
       protocol pipe rtbh_pipe_v4 {
@@ -682,7 +711,7 @@ let
                     accept;
                 };
             };
-            netlink rx buffer 16777216;
+            netlink rx buffer 67108864;
         }
 
         protocol kernel krnv4 {
@@ -699,7 +728,7 @@ let
                     accept;
                 };
             };
-            netlink rx buffer 16777216;
+            netlink rx buffer 67108864;
         }
 
     ''
@@ -1020,7 +1049,7 @@ let
                   reject;
               };
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
       protocol kernel krnv6 {
@@ -1035,7 +1064,7 @@ let
                   reject;
               };
           };
-          netlink rx buffer 16777216;
+          netlink rx buffer 67108864;
       }
 
     ''
@@ -1055,6 +1084,7 @@ let
     + lib.optionalString ((c.imperativeRtbh or { }).enable or false) (
       section "Imperative RTBH" + customerImperativeRtbhProtocols c
     )
+    + customerBfdProtocol c
     + section "Functions"
     + ''
       function is_rtbh_pipe_route() -> bool {
@@ -1082,6 +1112,7 @@ let
           enable extended messages on;
           graceful restart on;
           direct;
+          ${lib.optionalString ((c.bfd or { }).enable or false) "bfd;"}
 
           strict bind on;
           free bind on;
@@ -1155,5 +1186,30 @@ in
         else
           customerRouterConfig cfg.customerRouter;
     };
+
+    systemd.services.bird =
+      let
+        waitInterfaces =
+          if cfg.profile == "backbone" then
+            [ cfg.backbone.directInterface ]
+            ++ lib.concatMap (
+              client:
+              lib.concatMap (
+                session: lib.optional (session.bfd or false) session.bfdInterface
+              ) client.sessions
+            ) cfg.backbone.clients
+          else
+            let
+              bfd = cfg.customerRouter.bfd or { };
+            in
+            lib.optional (bfd.enable or false) bfd.interface;
+        waitForAddresses = map (
+          interface: "systemd-networkd-wait-online@${interface}:degraded.service"
+        ) waitInterfaces;
+      in
+      lib.mkIf (waitInterfaces != [ ]) {
+        wants = waitForAddresses;
+        after = waitForAddresses;
+      };
   };
 }

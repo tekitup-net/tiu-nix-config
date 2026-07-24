@@ -95,8 +95,8 @@ in
       initrd.systemd.enable = true;
       kernelPackages = pkgs.linuxPackages_latest;
       kernel.sysctl = {
-        "net.core.rmem_max" = 16777216;
-        "net.core.rmem_default" = 16777216;
+        "net.core.rmem_max" = 67108864;
+        "net.core.rmem_default" = 67108864;
         "net.ipv4.conf.default.rp_filter" = 0;
       };
       kernelParams = [

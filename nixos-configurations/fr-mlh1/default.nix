@@ -325,6 +325,8 @@ in
               protocolName = "CLIENT_TEKITUP";
               local = "fe80::110:1%peer_tekitup";
               neighbor = "fe80::110:2%peer_tekitup";
+              bfd = true;
+              bfdInterface = "peer_tekitup";
               families = [
                 {
                   family = "ipv4";
