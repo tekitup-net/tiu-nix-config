@@ -7,6 +7,14 @@
 }:
 let
   cfg = config.tiu.commonHost;
+  fail2banWithPrefixAction = pkgs.symlinkJoin {
+    name = "fail2ban-with-prefix-action";
+    paths = [ pkgs.fail2ban ];
+    postBuild = ''
+      install -Dm0444 ${./nftables-prefix.py} \
+        "$out/etc/fail2ban/action.d/nftables-prefix.py"
+    '';
+  };
 in
 {
   imports = [
@@ -53,6 +61,28 @@ in
       ];
       description = "SSH authorized keys for the primary user.";
     };
+
+    fail2banIgnoreIP = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "82.65.138.197/32"
+        "89.234.141.44/32"
+        "176.136.54.137/32"
+        "185.118.92.233/32"
+        "191.96.88.0/29"
+        "191.96.88.64/32"
+        # 2a00:ab80:1001:100::/64 through 2a00:ab80:1001:10f::/64.
+        "2a00:ab80:1001:100::/60"
+        "2a00:5881:8100:100::2b/128"
+        # 2a01:e0a:cae:d180::/64 through 2a01:e0a:cae:d187::/64.
+        "2a01:e0a:cae:d180::/61"
+        # 2001:861:4f44:cde0::/64 through 2001:861:4f44:cde3::/64.
+        "2001:861:4f44:cde0::/62"
+        "2a0c:b641:890:ffff::/64"
+        "2a0c:b641:891:ffff::1/128"
+      ];
+      description = "Trusted router addresses that Fail2ban must never ban.";
+    };
   };
 
   config = {
@@ -89,6 +119,7 @@ in
 
     environment.persistence."/persist".directories = [
       "/var/lib/comin"
+      "/var/lib/fail2ban"
     ];
 
     boot = {
@@ -148,14 +179,34 @@ in
       };
     };
 
-    services.openssh = {
-      startWhenNeeded = true;
-      hostKeys = [
-        {
-          inherit (config.sops.secrets.ssh_host_key) path;
-          type = "ed25519";
-        }
-      ];
+    services = {
+      fail2ban = {
+        enable = true;
+        package = fail2banWithPrefixAction;
+        bantime = "1h";
+        ignoreIP = cfg.fail2banIgnoreIP;
+        maxretry = 5;
+        bantime-increment = {
+          enable = true;
+          rndtime = "10m";
+          maxtime = "7d";
+        };
+        jails.sshd.settings = {
+          action = "nftables-prefix.py[port=22, threshold=256, max_exact=65536, max_prefix=4096]";
+          mode = "aggressive";
+          findtime = "10m";
+        };
+      };
+
+      openssh = {
+        startWhenNeeded = true;
+        hostKeys = [
+          {
+            inherit (config.sops.secrets.ssh_host_key) path;
+            type = "ed25519";
+          }
+        ];
+      };
     };
 
     system.stateVersion = "25.11";
