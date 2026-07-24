@@ -20,6 +20,12 @@ let
     postBuild = ''
       install -Dm0444 ${./nftables-prefix.conf} \
         "$out/etc/fail2ban/action.d/nftables-prefix.conf"
+      rm "$out/etc/fail2ban/filter.d/sshd.conf"
+      substitute ${pkgs.fail2ban}/etc/fail2ban/filter.d/sshd.conf \
+        "$out/etc/fail2ban/filter.d/sshd.conf" \
+        --replace-fail \
+        "journalmatch = _SYSTEMD_UNIT=sshd.service + _COMM=sshd" \
+        "journalmatch = _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session"
     '';
   };
 in
