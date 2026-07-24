@@ -34,7 +34,6 @@ in
     enable = true;
     interfaces = {
       ens18.useDHCP = false;
-      ens19.useDHCP = false;
       ens20.useDHCP = false;
       ens21.useDHCP = false;
     };

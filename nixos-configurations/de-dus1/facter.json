@@ -2,6 +2,9 @@
   "version": 1,
   "system": "x86_64-linux",
   "virtualisation": "kvm",
+  "uefi": {
+    "supported": false
+  },
   "hardware": {
     "bios": {
       "apm_info": {
@@ -129,7 +132,7 @@
         "module_alias": "pci:v00008086d00007000sv00001AF4sd00001100bc06sc01i00"
       },
       {
-        "index": 12,
+        "index": 11,
         "attached_to": 0,
         "class_list": [
           "pci",
@@ -180,7 +183,7 @@
         "module_alias": "pci:v00001B36d00000001sv00000000sd00000000bc06sc04i00"
       },
       {
-        "index": 13,
+        "index": 12,
         "attached_to": 0,
         "class_list": [
           "pci",
@@ -239,7 +242,7 @@
         "module_alias": "pci:v00008086d00001237sv00001AF4sd00001100bc06sc00i00"
       },
       {
-        "index": 14,
+        "index": 13,
         "attached_to": 0,
         "class_list": [
           "pci",
@@ -359,7 +362,7 @@
     ],
     "cdrom": [
       {
-        "index": 27,
+        "index": 26,
         "attached_to": 17,
         "class_list": [
           "cdrom",
@@ -372,7 +375,7 @@
           "value": 132
         },
         "slot": {
-          "bus": 1,
+          "bus": 2,
           "number": 0
         },
         "base_class": {
@@ -407,8 +410,8 @@
         },
         "model": "QEMU DVD-ROM",
         "sysfs_id": "/class/block/sr0",
-        "sysfs_bus_id": "1:0:0:0",
-        "sysfs_device_link": "/devices/pci0000:00/0000:00:01.1/ata2/host1/target1:0:0/1:0:0:0",
+        "sysfs_bus_id": "2:0:0:0",
+        "sysfs_device_link": "/devices/pci0000:00/0000:00:01.1/ata2/host2/target2:0:0/2:0:0:0",
         "unix_device_names": [
           "/dev/cdrom",
           "/dev/disk/by-id/ata-QEMU_DVD-ROM_QM00003",
@@ -499,7 +502,7 @@
         ],
         "bogo": 5193,
         "cache": 16384,
-        "units": 3,
+        "units": 4,
         "page_size": 4096,
         "physical_id": 0,
         "siblings": 3,
@@ -508,7 +511,6 @@
         "fpu_exception": false,
         "cpuid_level": 13,
         "write_protect": false,
-        "tlb_size": 32764,
         "clflush_size": 64,
         "cache_alignment": 128,
         "address_sizes": {
@@ -519,8 +521,8 @@
     ],
     "disk": [
       {
-        "index": 28,
-        "attached_to": 25,
+        "index": 27,
+        "attached_to": 22,
         "class_list": [
           "disk",
           "scsi",
@@ -532,7 +534,7 @@
           "value": 132
         },
         "slot": {
-          "bus": 2,
+          "bus": 0,
           "number": 0
         },
         "base_class": {
@@ -562,8 +564,8 @@
         },
         "model": "QEMU HARDDISK",
         "sysfs_id": "/class/block/sda",
-        "sysfs_bus_id": "2:0:0:0",
-        "sysfs_device_link": "/devices/pci0000:00/0000:00:05.0/0000:01:01.0/virtio3/host2/target2:0:0/2:0:0:0",
+        "sysfs_bus_id": "0:0:0:0",
+        "sysfs_device_link": "/devices/pci0000:00/0000:00:05.0/0000:01:01.0/virtio4/host0/target0:0:0/0:0:0:0",
         "unix_device_names": [
           "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0",
           "/dev/disk/by-path/pci-0000:01:01.0-scsi-0:0:0:0",
@@ -661,20 +663,12 @@
           "secondary_bus": 0,
           "prog_if": 0
         },
-        "driver": "bochs-drm",
-        "driver_module": "bochs",
-        "drivers": [
-          "bochs-drm"
-        ],
-        "driver_modules": [
-          "bochs"
-        ],
         "module_alias": "pci:v00001234d00001111sv00001AF4sd00001100bc03sc00i00"
       }
     ],
     "hub": [
       {
-        "index": 29,
+        "index": 28,
         "attached_to": 8,
         "class_list": [
           "usb",
@@ -696,7 +690,7 @@
         },
         "vendor": {
           "hex": "1d6b",
-          "name": "Linux 6.18.4 uhci_hcd",
+          "name": "Linux 7.1.4 uhci_hcd",
           "value": 7531
         },
         "device": {
@@ -706,11 +700,11 @@
         },
         "revision": {
           "hex": "0000",
-          "name": "6.18",
+          "name": "7.01",
           "value": 0
         },
         "serial": "0000:00:01.2",
-        "model": "Linux 6.18.4 uhci_hcd UHCI Host Controller",
+        "model": "Linux 7.1.4 uhci_hcd UHCI Host Controller",
         "sysfs_id": "/devices/pci0000:00/0000:00:01.2/usb1/1-0:1.0",
         "sysfs_bus_id": "1-0:1.0",
         "resources": [
@@ -758,7 +752,7 @@
         "driver_modules": [
           "usbcore"
         ],
-        "module_alias": "usb:v1D6Bp0001d0618dc09dsc00dp00ic09isc00ip00in00"
+        "module_alias": "usb:v1D6Bp0001d0701dc09dsc00dp00ic09isc00ip00in00"
       }
     ],
     "memory": [
@@ -787,158 +781,10 @@
         ]
       }
     ],
-    "monitor": [
-      {
-        "index": 26,
-        "attached_to": 18,
-        "class_list": [
-          "monitor"
-        ],
-        "base_class": {
-          "hex": "0100",
-          "name": "Monitor",
-          "value": 256
-        },
-        "sub_class": {
-          "hex": "0002",
-          "name": "LCD Monitor",
-          "value": 2
-        },
-        "vendor": {
-          "hex": "4914",
-          "value": 18708
-        },
-        "device": {
-          "hex": "1234",
-          "name": "QEMU Monitor",
-          "value": 4660
-        },
-        "serial": "0",
-        "model": "QEMU Monitor",
-        "resources": [
-          {
-            "type": "monitor",
-            "width": 1024,
-            "height": 768,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 1280,
-            "height": 800,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 1600,
-            "height": 1200,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 1920,
-            "height": 1080,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 2048,
-            "height": 1152,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 640,
-            "height": 480,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "monitor",
-            "width": 800,
-            "height": 600,
-            "vertical_frequency": 60,
-            "interlaced": false
-          },
-          {
-            "type": "size",
-            "unit": "mm",
-            "value_1": 325,
-            "value_2": 203
-          }
-        ],
-        "detail": {
-          "manufacture_year": 2014,
-          "manufacture_week": 42,
-          "vertical_sync": {
-            "min": 50,
-            "max": 125
-          },
-          "horizontal_sync": {
-            "min": 30,
-            "max": 160
-          },
-          "horizontal_sync_timings": {
-            "disp": 1280,
-            "sync_start": 1600,
-            "sync_end": 1638,
-            "total": 1728
-          },
-          "vertical_sync_timings": {
-            "disp": 800,
-            "sync_start": 804,
-            "sync_end": 808,
-            "total": 828
-          },
-          "clock": 107300,
-          "width": 1280,
-          "height": 800,
-          "width_millimetres": 325,
-          "height_millimetres": 203,
-          "horizontal_flag": 45,
-          "vertical_flag": 45,
-          "vendor": "",
-          "name": "QEMU Monitor"
-        },
-        "driver_info": {
-          "type": "display",
-          "width": 2048,
-          "height": 1152,
-          "vertical_sync": {
-            "min": 50,
-            "max": 125
-          },
-          "horizontal_sync": {
-            "min": 30,
-            "max": 160
-          },
-          "bandwidth": 0,
-          "horizontal_sync_timings": {
-            "disp": 1280,
-            "sync_start": 1600,
-            "sync_end": 1638,
-            "total": 1728
-          },
-          "vertical_sync_timings": {
-            "disp": 800,
-            "sync_start": 804,
-            "sync_end": 808,
-            "total": 828
-          },
-          "horizontal_flag": 45,
-          "vertical_flag": 45
-        }
-      }
-    ],
     "mouse": [
       {
-        "index": 30,
-        "attached_to": 29,
+        "index": 29,
+        "attached_to": 28,
         "class_list": [
           "mouse",
           "usb"
@@ -1044,7 +890,7 @@
     "network_controller": [
       {
         "index": 21,
-        "attached_to": 15,
+        "attached_to": 14,
         "class_list": [
           "network_controller"
         ],
@@ -1096,7 +942,7 @@
         "module_alias": "virtio:d00000001v00001AF4"
       },
       {
-        "index": 22,
+        "index": 23,
         "attached_to": 19,
         "class_list": [
           "network_controller"
@@ -1123,8 +969,8 @@
         "vendor": "Virtio",
         "device": "Ethernet Card 1",
         "model": "Virtio Ethernet Card 1",
-        "sysfs_id": "/devices/pci0000:00/0000:00:14.0/virtio4",
-        "sysfs_bus_id": "virtio4",
+        "sysfs_id": "/devices/pci0000:00/0000:00:14.0/virtio2",
+        "sysfs_bus_id": "virtio2",
         "unix_device_names": [
           "ens20"
         ],
@@ -1149,8 +995,8 @@
         "module_alias": "virtio:d00000001v00001AF4"
       },
       {
-        "index": 23,
-        "attached_to": 11,
+        "index": 25,
+        "attached_to": 16,
         "class_list": [
           "network_controller"
         ],
@@ -1176,10 +1022,10 @@
         "vendor": "Virtio",
         "device": "Ethernet Card 2",
         "model": "Virtio Ethernet Card 2",
-        "sysfs_id": "/devices/pci0000:00/0000:00:13.0/virtio2",
-        "sysfs_bus_id": "virtio2",
+        "sysfs_id": "/devices/pci0000:00/0000:00:15.0/virtio3",
+        "sysfs_bus_id": "virtio3",
         "unix_device_names": [
-          "ens19"
+          "ens21"
         ],
         "resources": [
           {
@@ -1204,7 +1050,70 @@
     ],
     "network_interface": [
       {
-        "index": 31,
+        "index": 33,
+        "attached_to": 25,
+        "class_list": [
+          "network_interface"
+        ],
+        "base_class": {
+          "hex": "0107",
+          "name": "Network Interface",
+          "value": 263
+        },
+        "sub_class": {
+          "hex": "0001",
+          "name": "Ethernet",
+          "value": 1
+        },
+        "model": "Ethernet network interface",
+        "sysfs_id": "/class/net/ens21",
+        "sysfs_device_link": "/devices/pci0000:00/0000:00:15.0/virtio3",
+        "unix_device_names": [
+          "ens21"
+        ],
+        "resources": [
+          {
+            "type": "hwaddr",
+            "address": 98
+          },
+          {
+            "type": "phwaddr",
+            "address": 98
+          }
+        ],
+        "driver": "virtio_net",
+        "driver_module": "virtio_net",
+        "drivers": [
+          "virtio_net"
+        ],
+        "driver_modules": [
+          "virtio_net"
+        ]
+      },
+      {
+        "index": 34,
+        "attached_to": 0,
+        "class_list": [
+          "network_interface"
+        ],
+        "base_class": {
+          "hex": "0107",
+          "name": "Network Interface",
+          "value": 263
+        },
+        "sub_class": {
+          "hex": "0000",
+          "name": "Loopback",
+          "value": 0
+        },
+        "model": "Loopback network interface",
+        "sysfs_id": "/class/net/lo",
+        "unix_device_names": [
+          "lo"
+        ]
+      },
+      {
+        "index": 35,
         "attached_to": 21,
         "class_list": [
           "network_interface"
@@ -1245,70 +1154,7 @@
         ]
       },
       {
-        "index": 32,
-        "attached_to": 0,
-        "class_list": [
-          "network_interface"
-        ],
-        "base_class": {
-          "hex": "0107",
-          "name": "Network Interface",
-          "value": 263
-        },
-        "sub_class": {
-          "hex": "0000",
-          "name": "Loopback",
-          "value": 0
-        },
-        "model": "Loopback network interface",
-        "sysfs_id": "/class/net/lo",
-        "unix_device_names": [
-          "lo"
-        ]
-      },
-      {
-        "index": 35,
-        "attached_to": 22,
-        "class_list": [
-          "network_interface"
-        ],
-        "base_class": {
-          "hex": "0107",
-          "name": "Network Interface",
-          "value": 263
-        },
-        "sub_class": {
-          "hex": "0001",
-          "name": "Ethernet",
-          "value": 1
-        },
-        "model": "Ethernet network interface",
-        "sysfs_id": "/class/net/ens20",
-        "sysfs_device_link": "/devices/pci0000:00/0000:00:14.0/virtio4",
-        "unix_device_names": [
-          "ens20"
-        ],
-        "resources": [
-          {
-            "type": "hwaddr",
-            "address": 98
-          },
-          {
-            "type": "phwaddr",
-            "address": 98
-          }
-        ],
-        "driver": "virtio_net",
-        "driver_module": "virtio_net",
-        "drivers": [
-          "virtio_net"
-        ],
-        "driver_modules": [
-          "virtio_net"
-        ]
-      },
-      {
-        "index": 36,
+        "index": 39,
         "attached_to": 23,
         "class_list": [
           "network_interface"
@@ -1324,10 +1170,10 @@
           "value": 1
         },
         "model": "Ethernet network interface",
-        "sysfs_id": "/class/net/ens19",
-        "sysfs_device_link": "/devices/pci0000:00/0000:00:13.0/virtio2",
+        "sysfs_id": "/class/net/ens20",
+        "sysfs_device_link": "/devices/pci0000:00/0000:00:14.0/virtio2",
         "unix_device_names": [
-          "ens19"
+          "ens20"
         ],
         "resources": [
           {
@@ -1351,78 +1197,7 @@
     ],
     "pci": [
       {
-        "index": 11,
-        "attached_to": 0,
-        "class_list": [
-          "pci",
-          "unknown"
-        ],
-        "bus_type": {
-          "hex": "0004",
-          "name": "PCI",
-          "value": 4
-        },
-        "slot": {
-          "bus": 0,
-          "number": 19
-        },
-        "base_class": {
-          "hex": "0002",
-          "name": "Network controller",
-          "value": 2
-        },
-        "sub_class": {
-          "hex": "0000",
-          "name": "Ethernet controller",
-          "value": 0
-        },
-        "vendor": {
-          "hex": "1af4",
-          "value": 6900
-        },
-        "sub_vendor": {
-          "hex": "1af4",
-          "value": 6900
-        },
-        "device": {
-          "hex": "1000",
-          "value": 4096
-        },
-        "sub_device": {
-          "hex": "0001",
-          "value": 1
-        },
-        "model": "Ethernet controller",
-        "sysfs_id": "/devices/pci0000:00/0000:00:13.0",
-        "sysfs_bus_id": "0000:00:13.0",
-        "resources": [
-          {
-            "type": "io",
-            "base": 61568,
-            "range": 32,
-            "enabled": true,
-            "access": "read_write"
-          }
-        ],
-        "detail": {
-          "function": 0,
-          "command": 1287,
-          "header_type": 0,
-          "secondary_bus": 0,
-          "prog_if": 0
-        },
-        "driver": "virtio-pci",
-        "driver_module": "virtio_pci",
-        "drivers": [
-          "virtio-pci"
-        ],
-        "driver_modules": [
-          "virtio_pci"
-        ],
-        "module_alias": "pci:v00001AF4d00001000sv00001AF4sd00000001bc02sc00i00"
-      },
-      {
-        "index": 15,
+        "index": 14,
         "attached_to": 0,
         "class_list": [
           "pci",
@@ -1469,8 +1244,8 @@
         "resources": [
           {
             "type": "io",
-            "base": 61536,
-            "range": 32,
+            "base": 61504,
+            "range": 64,
             "enabled": true,
             "access": "read_write"
           }
@@ -1493,7 +1268,7 @@
         "module_alias": "pci:v00001AF4d00001000sv00001AF4sd00000001bc02sc00i00"
       },
       {
-        "index": 16,
+        "index": 15,
         "attached_to": 0,
         "class_list": [
           "pci",
@@ -1547,7 +1322,7 @@
         ],
         "detail": {
           "function": 0,
-          "command": 263,
+          "command": 1287,
           "header_type": 0,
           "secondary_bus": 0,
           "prog_if": 0
@@ -1561,6 +1336,77 @@
           "virtio_pci"
         ],
         "module_alias": "pci:v00001AF4d00001002sv00001AF4sd00000005bc00scFFi00"
+      },
+      {
+        "index": 16,
+        "attached_to": 0,
+        "class_list": [
+          "pci",
+          "unknown"
+        ],
+        "bus_type": {
+          "hex": "0004",
+          "name": "PCI",
+          "value": 4
+        },
+        "slot": {
+          "bus": 0,
+          "number": 21
+        },
+        "base_class": {
+          "hex": "0002",
+          "name": "Network controller",
+          "value": 2
+        },
+        "sub_class": {
+          "hex": "0000",
+          "name": "Ethernet controller",
+          "value": 0
+        },
+        "vendor": {
+          "hex": "1af4",
+          "value": 6900
+        },
+        "sub_vendor": {
+          "hex": "1af4",
+          "value": 6900
+        },
+        "device": {
+          "hex": "1000",
+          "value": 4096
+        },
+        "sub_device": {
+          "hex": "0001",
+          "value": 1
+        },
+        "model": "Ethernet controller",
+        "sysfs_id": "/devices/pci0000:00/0000:00:15.0",
+        "sysfs_bus_id": "0000:00:15.0",
+        "resources": [
+          {
+            "type": "io",
+            "base": 61632,
+            "range": 64,
+            "enabled": true,
+            "access": "read_write"
+          }
+        ],
+        "detail": {
+          "function": 0,
+          "command": 1287,
+          "header_type": 0,
+          "secondary_bus": 0,
+          "prog_if": 0
+        },
+        "driver": "virtio-pci",
+        "driver_module": "virtio_pci",
+        "drivers": [
+          "virtio-pci"
+        ],
+        "driver_modules": [
+          "virtio_pci"
+        ],
+        "module_alias": "pci:v00001AF4d00001000sv00001AF4sd00000001bc02sc00i00"
       },
       {
         "index": 19,
@@ -1610,15 +1456,15 @@
         "resources": [
           {
             "type": "io",
-            "base": 4096,
-            "range": 32,
+            "base": 61568,
+            "range": 64,
             "enabled": true,
             "access": "read_write"
           }
         ],
         "detail": {
           "function": 0,
-          "command": 1031,
+          "command": 1287,
           "header_type": 0,
           "secondary_bus": 0,
           "prog_if": 0
@@ -1780,7 +1626,7 @@
           },
           {
             "type": "io",
-            "base": 61600,
+            "base": 61728,
             "range": 16,
             "enabled": true,
             "access": "read_write"
@@ -1816,8 +1662,39 @@
     },
     "unknown": [
       {
+        "index": 22,
+        "attached_to": 7,
+        "class_list": [
+          "unknown"
+        ],
+        "base_class": {
+          "hex": "0000",
+          "name": "Unclassified device",
+          "value": 0
+        },
+        "sub_class": {
+          "hex": "0000",
+          "name": "Unclassified device",
+          "value": 0
+        },
+        "vendor": "Virtio",
+        "device": "",
+        "model": "Virtio Unclassified device",
+        "sysfs_id": "/devices/pci0000:00/0000:00:05.0/0000:01:01.0/virtio4",
+        "sysfs_bus_id": "virtio4",
+        "driver": "virtio_scsi",
+        "driver_module": "virtio_scsi",
+        "drivers": [
+          "virtio_scsi"
+        ],
+        "driver_modules": [
+          "virtio_scsi"
+        ],
+        "module_alias": "virtio:d00000008v00001AF4"
+      },
+      {
         "index": 24,
-        "attached_to": 16,
+        "attached_to": 15,
         "class_list": [
           "unknown"
         ],
@@ -1845,37 +1722,6 @@
           "virtio_balloon"
         ],
         "module_alias": "virtio:d00000005v00001AF4"
-      },
-      {
-        "index": 25,
-        "attached_to": 7,
-        "class_list": [
-          "unknown"
-        ],
-        "base_class": {
-          "hex": "0000",
-          "name": "Unclassified device",
-          "value": 0
-        },
-        "sub_class": {
-          "hex": "0000",
-          "name": "Unclassified device",
-          "value": 0
-        },
-        "vendor": "Virtio",
-        "device": "",
-        "model": "Virtio Unclassified device",
-        "sysfs_id": "/devices/pci0000:00/0000:00:05.0/0000:01:01.0/virtio3",
-        "sysfs_bus_id": "virtio3",
-        "driver": "virtio_scsi",
-        "driver_module": "virtio_scsi",
-        "drivers": [
-          "virtio_scsi"
-        ],
-        "driver_modules": [
-          "virtio_scsi"
-        ],
-        "module_alias": "virtio:d00000008v00001AF4"
       }
     ],
     "usb_controller": [
@@ -1937,7 +1783,7 @@
         "resources": [
           {
             "type": "io",
-            "base": 61504,
+            "base": 61696,
             "range": 32,
             "enabled": true,
             "access": "read_write"
@@ -1981,7 +1827,7 @@
     "bios": {
       "handle": 0,
       "vendor": "SeaBIOS",
-      "version": "rel-1.16.3-0-ga6ed6b701f0a-prebuilt.qemu.org",
+      "version": "rel-1.17.0-0-gb52ca86e094d-prebuilt.qemu.org",
       "date": "04/01/2014",
       "features": null,
       "start_address": "0xe8000",
@@ -1991,7 +1837,7 @@
       {
         "handle": 768,
         "manufacturer": "QEMU",
-        "version": "pc-i440fx-9.2",
+        "version": "pc-i440fx-11.0",
         "chassis_type": {
           "hex": "0001",
           "name": "Other",
@@ -2100,7 +1946,7 @@
         },
         "socket_populated": true,
         "manufacturer": "QEMU",
-        "version": "pc-i440fx-9.2",
+        "version": "pc-i440fx-11.0",
         "part": "",
         "processor_type": {
           "hex": "0003",
@@ -2128,7 +1974,7 @@
       "handle": 256,
       "manufacturer": "QEMU",
       "product": "Standard PC (i440FX + PIIX, 1996)",
-      "version": "pc-i440fx-9.2",
+      "version": "pc-i440fx-11.0",
       "wake_up": {
         "hex": "0006",
         "name": "Power Switch",
