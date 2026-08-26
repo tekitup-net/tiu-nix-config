@@ -86,6 +86,38 @@ let
     }
   ) cfg.vrfs;
 
+  vrfTableByName =
+    name:
+    let
+      matching = lib.filter (vrf: vrf.name == name) (lib.attrValues cfg.vrfs);
+    in
+    if matching == [ ] then null else (lib.head matching).table;
+
+  # Enslaving a link into a VRF flaps it, and the kernel does not reliably
+  # recreate the IPv6 RTF_LOCAL host route for addresses that were already
+  # configured when the enslavement lands. Nothing re-adds it afterwards: the
+  # address survives, so traffic to the loopback matches the plain device route
+  # and is forwarded into the dummy instead of being delivered locally, which
+  # silently kills every session terminating on the loopback. Declare the local
+  # routes so delivery never depends on how that race resolves.
+  localHostRoutes =
+    dummy:
+    let
+      table = if dummy.vrf == null then null else vrfTableByName dummy.vrf;
+    in
+    lib.optionals (table != null) (
+      map (address: {
+        Destination = address;
+        Type = "local";
+        Table = table;
+        # The kernel's own local route sits at metric 0, but IPv6 rewrites a
+        # userspace metric of 0 to 1024, which would lose to both the metric 256
+        # device route and anything BIRD installs for the same prefix. Ask for
+        # the lowest metric the kernel will keep so local delivery wins outright.
+        Metric = 1;
+      }) dummy.addresses
+    );
+
   generatedDummyNetworks = lib.mapAttrs' (
     name: dummy:
     lib.nameValuePair (if dummy.networkName == null then "30-${name}" else dummy.networkName) {
@@ -96,6 +128,7 @@ let
       # 1500 bytes before it reaches the 2876-byte GRE links.
       linkConfig.MTUBytes = dummy.mtuBytes;
       networkConfig = vrfNetworkConfig dummy.vrf;
+      routes = localHostRoutes dummy;
     }
   ) cfg.dummyInterfaces;
 

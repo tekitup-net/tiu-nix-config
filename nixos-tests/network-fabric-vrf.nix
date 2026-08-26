@@ -171,6 +171,32 @@ pkgs.testers.runNixOSTest {
     for dev in ("eth1", "ip6tnl_peer", "gre_peer", "peer_test", "dummy"):
         assert dev in left.succeed("ip -br link show master vrf-inet"), dev
 
+    # The routed loopback must be locally deliverable inside the VRF. Enslaving a
+    # link into a VRF can cost it the kernel's RTF_LOCAL host route while leaving
+    # the address and the device route in place, so assert the local route itself.
+    for machine, side in ((left, "1"), (right, "2")):
+        assert "local 10.0.0." + side in machine.succeed(
+            "ip -4 route get 10.0.0.%s vrf vrf-inet" % side)
+        assert "local fd00::" + side in machine.succeed(
+            "ip -6 route get fd00::%s vrf vrf-inet" % side)
+
+    # End to end: a loopback only answers when the far side delivers the packet
+    # locally instead of forwarding it back into the dummy.
+    left.succeed("ip -4 route add 10.0.0.2/32 via 10.100.0.2 dev gre_peer table 100")
+    left.succeed("ip -6 route add fd00::2/128 via fd00:100::2 dev gre_peer table 100")
+    right.succeed("ip -4 route add 10.0.0.1/32 via 10.100.0.1 dev gre_peer table 100")
+    right.succeed("ip -6 route add fd00::1/128 via fd00:100::1 dev gre_peer table 100")
+    left.succeed("ip vrf exec vrf-inet ping -4 -c2 -W2 -I 10.0.0.1 10.0.0.2")
+    left.succeed("ip vrf exec vrf-inet ping -6 -c2 -W2 -I fd00::1 fd00::2")
+
+    # Reproduce what the enslavement race leaves behind by dropping the kernel's
+    # own metric 0 local route. The declared one has to carry local delivery on
+    # its own, which needs a metric below the metric 256 device route.
+    left.succeed("ip -6 route del local fd00::1/128 dev dummy table 100 metric 0")
+    assert "proto static" in left.succeed("ip -6 route get fd00::1 vrf vrf-inet")
+    assert "local fd00::1" in left.succeed("ip -6 route get fd00::1 vrf vrf-inet")
+    left.succeed("ip vrf exec vrf-inet ping -6 -c2 -W2 -I fd00::1 fd00::2")
+
     # Main owns only leak defaults; table 100 owns the real underlay default.
     left.wait_until_succeeds("ip -6 route show table main | grep -q 'default dev vrf-inet'")
     assert "default dev vrf-inet" in left.succeed("ip -4 route show table main")
