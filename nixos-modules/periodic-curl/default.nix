@@ -23,6 +23,10 @@ let
             "--output"
             "/dev/null"
           ]
+          ++ lib.optionals (cfg.interface != null) [
+            "--interface"
+            "if!${cfg.interface}"
+          ]
           ++ cfg.extraArgs
           ++ [ cfg.url ]
         )
@@ -56,6 +60,12 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Additional arguments passed to curl before the target URL.";
+    };
+
+    interface = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional interface to which curl binds its outbound connection.";
     };
   };
 

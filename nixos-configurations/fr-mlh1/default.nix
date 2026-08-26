@@ -21,6 +21,7 @@ in
   tiu.periodicCurl = {
     enable = true;
     url = "https://status.tekitup.net/ext/heartbeat/pop-mulhouse-1:confident-nightingale-gallant-jepsen";
+    interface = "ens19";
   };
 
   tiu.networkFabric = {

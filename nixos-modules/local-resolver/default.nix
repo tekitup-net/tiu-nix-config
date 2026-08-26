@@ -3,6 +3,10 @@
   services = {
     bind = {
       enable = true;
+      # networking.nameservers points back at this daemon. Do not inherit it as
+      # an upstream forwarder or BIND recursively forwards every cache miss to
+      # itself until it times out.
+      forwarders = [ ];
       listenOn = [
         "127.0.0.1"
       ];
