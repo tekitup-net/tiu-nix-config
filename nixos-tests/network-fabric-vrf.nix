@@ -167,6 +167,7 @@ pkgs.testers.runNixOSTest {
     assert "mtu 1500" in left.succeed("ip link show eth1")
     assert "mtu 1460" in left.succeed("ip link show ip6tnl_peer")
     assert "mtu 2876" in left.succeed("ip link show gre_peer")
+    assert "mtu 65536" in left.succeed("ip link show dummy")
     for dev in ("eth1", "ip6tnl_peer", "gre_peer", "peer_test", "dummy"):
         assert dev in left.succeed("ip -br link show master vrf-inet"), dev
 

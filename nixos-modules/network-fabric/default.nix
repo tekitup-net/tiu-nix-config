@@ -91,6 +91,10 @@ let
     lib.nameValuePair (if dummy.networkName == null then "30-${name}" else dummy.networkName) {
       matchConfig.Name = dummy.name;
       addresses = addressAttrs dummy.addresses;
+      # This is a logical routed loopback, not a customer-facing link. Match lo
+      # so locally originated encapsulated traffic is not needlessly capped at
+      # 1500 bytes before it reaches the 2876-byte GRE links.
+      linkConfig.MTUBytes = dummy.mtuBytes;
       networkConfig = vrfNetworkConfig dummy.vrf;
     }
   ) cfg.dummyInterfaces;
@@ -433,6 +437,11 @@ in
             addresses = lib.mkOption {
               type = lib.types.listOf lib.types.str;
               default = [ ];
+            };
+            mtuBytes = lib.mkOption {
+              type = lib.types.ints.unsigned;
+              default = 65536;
+              description = "MTU for the logical dummy interface.";
             };
             vrf = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
