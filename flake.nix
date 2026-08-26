@@ -70,6 +70,7 @@
             network-fabric-vrf = import ./nixos-tests/network-fabric-vrf.nix {
               inherit pkgs;
               networkFabricModule = self.nixosModules."network-fabric";
+              birdModule = self.nixosModules.bird;
             };
           };
         };

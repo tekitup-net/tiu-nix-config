@@ -1,4 +1,8 @@
-{ pkgs, networkFabricModule }:
+{
+  pkgs,
+  networkFabricModule,
+  birdModule,
+}:
 let
   router =
     {
@@ -13,7 +17,10 @@ let
     }:
     { ... }:
     {
-      imports = [ networkFabricModule ];
+      imports = [
+        networkFabricModule
+        birdModule
+      ];
 
       virtualisation.vlans = [
         1
@@ -125,6 +132,35 @@ let
           };
         };
       };
+
+      tiu.bird = {
+        enable = true;
+        profile = "backbone";
+        backbone = {
+          routerId = if side == "left" then "10.0.0.1" else "10.0.0.2";
+          threads = 1;
+          myAs = 64512;
+          myIPv6 = if side == "left" then "fd00::1" else "fd00::2";
+          myIPv4 = if side == "left" then "10.0.0.1" else "10.0.0.2";
+          includeLocixFilters = false;
+          vrf = "vrf-inet";
+          kernelTable = 100;
+          kernelScanTime = 1;
+          staticRouteAction = "unreachable";
+          defaultBlackholeRoutes = false;
+          bfd.enable = false;
+          directInterface = "dummy";
+          babelInterfaces = [ ];
+          iBgpPeers = [ ];
+          externalPeers = [ ];
+          routeCollectors = [ ];
+          locix = {
+            ipv4Peers = [ ];
+            ipv6Peers = [ ];
+          };
+          clients = [ ];
+        };
+      };
     };
 in
 pkgs.testers.runNixOSTest {
@@ -202,6 +238,17 @@ pkgs.testers.runNixOSTest {
     assert "default dev vrf-inet" in left.succeed("ip -4 route show table main")
     assert "default dev vrf-inet" in left.succeed("ip -6 route show table main")
     assert "default via fd00:1::2" in left.succeed("ip -6 route show table 100")
+
+    # BIRD's aggregate announcements must follow the VRF too. In particular,
+    # their unreachable routes must never be installed in the default table.
+    for machine in (left, right):
+        machine.wait_until_succeeds("systemctl is-active bird.service")
+        machine.wait_until_succeeds(
+            "ip -4 route show table 100 | grep -q '^unreachable 191.96.88.0/24'")
+        machine.wait_until_succeeds(
+            "ip -6 route show table 100 | grep -q '^unreachable 2a0c:b641:890::/44'")
+        assert "unreachable 191.96.88.0/24" not in machine.succeed("ip -4 route show table main")
+        assert "unreachable 2a0c:b641:890::/44" not in machine.succeed("ip -6 route show table main")
 
     # Host-originated IPv6 uses the transit address, never the routed loopback.
     route = left.succeed("ip -6 route get 2001:db8::1")
