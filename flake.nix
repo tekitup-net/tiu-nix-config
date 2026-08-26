@@ -35,7 +35,12 @@
   };
 
   outputs =
-    inputs@{ flake-parts, self, ... }:
+    inputs@{
+      flake-parts,
+      nixpkgs,
+      self,
+      ...
+    }:
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = [
         inputs.ez-configs.flakeModule
@@ -61,6 +66,12 @@
           ...
         }:
         {
+          checks = nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux) {
+            network-fabric-vrf = import ./nixos-tests/network-fabric-vrf.nix {
+              inherit pkgs;
+              networkFabricModule = self.nixosModules."network-fabric";
+            };
+          };
         };
       flake = {
         diskoConfigurations = {

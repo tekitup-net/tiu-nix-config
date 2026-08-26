@@ -1,0 +1,222 @@
+{ pkgs, networkFabricModule }:
+let
+  router =
+    {
+      side,
+      underlayAddress,
+      underlayPeer,
+      intermediateAddress,
+      intermediatePeer,
+      greAddress4,
+      greAddress6,
+      vlanAddress,
+    }:
+    { ... }:
+    {
+      imports = [ networkFabricModule ];
+
+      virtualisation.vlans = [
+        1
+        2
+      ];
+      networking.useNetworkd = true;
+      networking.useDHCP = false;
+      networking.firewall.enable = false;
+      networking.nftables.enable = true;
+      environment.systemPackages = [ pkgs.tcpdump ];
+      boot.kernel.sysctl = {
+        "net.ipv4.conf.all.rp_filter" = 0;
+        "net.ipv4.tcp_l3mdev_accept" = 1;
+        "net.ipv4.udp_l3mdev_accept" = 1;
+        "net.ipv4.raw_l3mdev_accept" = 1;
+      };
+
+      tiu.networkFabric = {
+        enable = true;
+        vrfs.inet = {
+          name = "vrf-inet";
+          table = 100;
+        };
+        leakRoutes = [
+          {
+            vrf = "vrf-inet";
+            destination = "0.0.0.0/0";
+          }
+          {
+            vrf = "vrf-inet";
+            destination = "::/0";
+            preferredSource = underlayAddress;
+          }
+        ];
+        dummyInterfaces.loopback = {
+          name = "dummy";
+          vrf = "vrf-inet";
+          addresses = [
+            (if side == "left" then "10.0.0.1/32" else "10.0.0.2/32")
+            (if side == "left" then "fd00::1/128" else "fd00::2/128")
+          ];
+        };
+        vlans.peer = {
+          name = "peer_test";
+          id = 42;
+        };
+        networks = {
+          "30-underlay" = {
+            matchConfig.Name = "eth1";
+            networkConfig = {
+              VRF = "vrf-inet";
+              Tunnel = [ "ip6tnl_peer" ];
+            };
+            addresses = [ { Address = "${underlayAddress}/64"; } ];
+            routes = [
+              {
+                Destination = "::/0";
+                Gateway = underlayPeer;
+              }
+            ];
+            linkConfig.MTUBytes = 1500;
+          };
+          "30-vlan-parent" = {
+            matchConfig.Name = "eth2";
+            networkConfig.VLAN = [ "peer_test" ];
+          };
+          "30-peer" = {
+            matchConfig.Name = "peer_test";
+            networkConfig.VRF = "vrf-inet";
+            addresses = [ { Address = "${vlanAddress}/24"; } ];
+          };
+        };
+        backboneLinks.peer = {
+          physicalMtuBytes = 1500;
+          maximumOuterPacketCount = 2;
+          encapsulationOverheadBytes = 64;
+          interfaceName = "gre_peer";
+          vrf = "vrf-inet";
+          endpoints = {
+            local = intermediateAddress;
+            remote = intermediatePeer;
+          };
+          addresses = [
+            "${greAddress4}/30"
+            "${greAddress6}/64"
+          ];
+          transport = {
+            type = "gre-over-ip6";
+            interfaceName = "ip6tnl_peer";
+            vrf = "vrf-inet";
+            addresses = [ "${intermediateAddress}/30" ];
+            endpoints = {
+              local = underlayAddress;
+              remote = underlayPeer;
+            };
+          };
+        };
+        firewall = {
+          enableBfd = false;
+          enableBabel = false;
+          peerSourceFilters.testpeer = {
+            interface = "peer_test";
+            ipv4Sources = [ "192.168.42.0/24" ];
+            ipv6Sources = [ ];
+          };
+          peerLinkLocalIsolation.testpeer = {
+            interface = "peer_test";
+            ipv4AllowedDestinations = [ "169.254.42.0/30" ];
+          };
+        };
+      };
+    };
+in
+pkgs.testers.runNixOSTest {
+  name = "network-fabric-vrf";
+
+  nodes = {
+    left = router {
+      side = "left";
+      underlayAddress = "fd00:1::1";
+      underlayPeer = "fd00:1::2";
+      intermediateAddress = "169.254.100.1";
+      intermediatePeer = "169.254.100.2";
+      greAddress4 = "10.100.0.1";
+      greAddress6 = "fd00:100::1";
+      vlanAddress = "192.168.42.1";
+    };
+    right = router {
+      side = "right";
+      underlayAddress = "fd00:1::2";
+      underlayPeer = "fd00:1::1";
+      intermediateAddress = "169.254.100.2";
+      intermediatePeer = "169.254.100.1";
+      greAddress4 = "10.100.0.2";
+      greAddress6 = "fd00:100::2";
+      vlanAddress = "192.168.42.2";
+    };
+  };
+
+  testScript = ''
+    start_all()
+    for machine in (left, right):
+        machine.wait_for_unit("systemd-networkd.service")
+        machine.wait_for_unit("nftables.service")
+        machine.wait_until_succeeds("ip link show vrf-inet")
+        machine.wait_until_succeeds("ip link show gre_peer")
+        machine.wait_until_succeeds("ip link show ip6tnl_peer")
+        machine.wait_until_succeeds("ip link show peer_test")
+
+    # Physical and derived MTUs, and all forwarding-plane devices, are exact.
+    assert "mtu 1500" in left.succeed("ip link show eth1")
+    assert "mtu 1460" in left.succeed("ip link show ip6tnl_peer")
+    assert "mtu 2876" in left.succeed("ip link show gre_peer")
+    for dev in ("eth1", "ip6tnl_peer", "gre_peer", "peer_test", "dummy"):
+        assert dev in left.succeed("ip -br link show master vrf-inet"), dev
+
+    # Main owns only leak defaults; table 100 owns the real underlay default.
+    left.wait_until_succeeds("ip -6 route show table main | grep -q 'default dev vrf-inet'")
+    assert "default dev vrf-inet" in left.succeed("ip -4 route show table main")
+    assert "default dev vrf-inet" in left.succeed("ip -6 route show table main")
+    assert "default via fd00:1::2" in left.succeed("ip -6 route show table 100")
+
+    # Host-originated IPv6 uses the transit address, never the routed loopback.
+    route = left.succeed("ip -6 route get 2001:db8::1")
+    assert "src fd00:1::1" in route and "fd00::1" not in route, route
+
+    # Customer-sized IPv4 and IPv6 packets cross with their full 1500-byte size.
+    left.succeed("ip vrf exec vrf-inet ping -4 -c2 -W2 -M do -s 1472 10.100.0.2")
+    left.succeed("ip vrf exec vrf-inet ping -6 -c2 -W2 -s 1452 fd00:100::2")
+
+    # One maximum-size logical packet becomes exactly two outer IPv6 packets.
+    left.succeed(
+        "systemd-run --unit=outer-capture --property=Type=exec "
+        "sh -c '${pkgs.tcpdump}/bin/tcpdump -i eth1 -e -nn -vv -c 2 \"ip6 and src fd00:1::1 and dst fd00:1::2\" "
+        ">/tmp/outer-capture 2>&1'")
+    left.wait_until_succeeds("systemctl is-active outer-capture.service")
+    left.succeed("ip vrf exec vrf-inet ping -4 -c1 -W3 -M do -s 2848 10.100.0.2")
+    left.wait_until_succeeds("test \"$(systemctl show -P ActiveState outer-capture.service)\" = inactive")
+    capture = left.succeed("cat /tmp/outer-capture")
+    print(capture)
+    assert capture.count("length 1514") == 2, capture
+    assert capture.count("payload length 1460") == 2, capture
+    assert "next-header IPIP (4)" in capture or "next-header IPIP" in capture, capture
+    assert "next-header fragment" not in capture.lower(), capture
+    assert "destination options" not in capture.lower(), capture
+    assert "udp" not in capture.lower(), capture
+    assert "offset 0" in capture and "offset 1440" in capture, capture
+
+    # The current transport has neither Encapsulation Limit nor FOU attributes.
+    detail = left.succeed("ip -d link show ip6tnl_peer")
+    assert "encaplimit none" in detail.lower(), detail
+    assert "fou" not in detail.lower(), detail
+
+    # VRF-safe prerouting hooks retain peer filtering, isolation, and MSS values.
+    source_filter = left.succeed("nft list table inet peer-source-filter")
+    isolation = left.succeed("nft list table inet peer-isolation")
+    mss = left.succeed("nft list table inet mss-clamp")
+    assert "hook prerouting" in source_filter
+    assert "hook prerouting" in isolation
+    assert "1396" in mss and "1376" in mss
+    right.succeed("ip vrf exec vrf-inet ping -c2 -W2 -I 192.168.42.2 192.168.42.1")
+    right.succeed("ip address add 198.51.100.9/32 dev peer_test")
+    right.fail("ip vrf exec vrf-inet ping -c2 -W2 -I 198.51.100.9 192.168.42.1")
+    right.fail("ip vrf exec vrf-inet ping -c2 -W2 -I 192.168.42.2 169.254.43.1")
+  '';
+}

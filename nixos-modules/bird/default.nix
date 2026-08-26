@@ -14,8 +14,21 @@ let
 
   '';
 
-  optionalLine = cond: line: lib.optionalString cond "    ${line}\n";
   optionalProtocolLine = cond: line: lib.optionalString cond "    ${line}\n";
+
+  # Sends a kernel protocol at a table other than main (254).
+  kernelTableLine =
+    b:
+    lib.optionalString (
+      (b.kernelTable or null) != null
+    ) "    kernel table ${toString b.kernelTable};\n";
+
+  # Restricts a protocol's sockets and interface scope to a VRF. Emitted with the
+  # given indentation so it lands inside the protocol block it belongs to.
+  vrfLine = indent: b: lib.optionalString ((b.vrf or null) != null) "${indent}vrf \"${b.vrf}\";\n";
+
+  # Peers inherit the router's VRF unless they name one themselves.
+  inheritVrf = b: peer: peer // { vrf = peer.vrf or (b.vrf or null); };
 
   familyName = family: if family == "ipv4" then "ipv4" else "ipv6";
   defaultRoute = family: if family == "ipv4" then "0.0.0.0/0" else "::/0";
@@ -34,7 +47,8 @@ let
       gracefulRestart = peer.gracefulRestart or false;
       multihop = peer.multihop or false;
     in
-    ''
+    vrfLine "    " peer
+    + ''
       strict bind on;
       free bind on;
       passive off;
@@ -113,7 +127,7 @@ let
       protocol bgp ${peer.protocolName} {
           local MY_IPV6 as MY_AS;
           neighbor ${peer.neighbor} as MY_AS;
-          enable extended messages on;
+      ${vrfLine "    " peer}    enable extended messages on;
           graceful restart on;
           multihop;
           ${lib.optionalString bfd "bfd;"}
@@ -285,7 +299,7 @@ let
           local ${local} as MY_AS;
           neighbor as LOCIX_AS;
 
-          strict bind on;
+      ${vrfLine "    " locix}    strict bind on;
           free bind on;
           passive off;
           enable extended messages on;
@@ -387,7 +401,7 @@ let
           local ${session.local} as MY_AS;
           neighbor ${session.neighbor} as ${client.asName};
 
-          enable extended messages on;
+      ${vrfLine "    " session}    enable extended messages on;
           ${lib.optionalString (session.bfd or false) "bfd;"}
 
           direct;
@@ -400,12 +414,14 @@ let
   '';
 
   clientBlocks =
-    clients:
+    b: clients:
     lib.concatMapStringsSep "\n" (
       client:
       clientNetsetDefines client
       + "\n"
-      + lib.concatMapStringsSep "\n" (session: clientSessionBlock client session) client.sessions
+      + lib.concatMapStringsSep "\n" (
+        session: clientSessionBlock client (inheritVrf b session)
+      ) client.sessions
     ) clients;
 
   rtbhTableDefines =
@@ -496,8 +512,9 @@ let
     in
     lib.optionalString (bfd.enable or true) (
       section "BFD"
+      + "protocol bfd {\n"
+      + vrfLine "    " b
       + ''
-        protocol bfd {
             interface "*" {
                 interval ${interval};
                 idle tx interval ${idleTxInterval};
@@ -699,7 +716,7 @@ let
     + ''
         protocol kernel krnv6 {
             scan time ${toString b.kernelScanTime};
-      ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
+      ${vrfLine "    " b}${kernelTableLine b}
             ipv6 {
                 import none;
 
@@ -716,7 +733,7 @@ let
 
         protocol kernel krnv4 {
             scan time ${toString b.kernelScanTime};
-      ${optionalLine b.kernelPersistLearn "persist;"}${optionalLine b.kernelPersistLearn "learn;"}
+      ${vrfLine "    " b}${kernelTableLine b}
             ipv4 {
                 import none;
 
@@ -927,12 +944,13 @@ let
     + section "Other routers of the network"
     + ''
       protocol direct {
-          ipv4;
+      ${vrfLine "    " b}    ipv4;
           ipv6;
           interface "${b.directInterface}";
       }
 
       protocol babel {
+      ${vrfLine "    " b}
     ''
     + lib.concatMapStrings (iface: ''
       interface "${iface}" {
@@ -956,7 +974,7 @@ let
       }
 
     ''
-    + lib.concatMapStringsSep "\n" (iBgpPeerBlock iBgpPreference) b.iBgpPeers
+    + lib.concatMapStringsSep "\n" (peer: iBgpPeerBlock iBgpPreference (inheritVrf b peer)) b.iBgpPeers
     +
       lib.optionalString
         (
@@ -968,33 +986,37 @@ let
         (
           "\n"
           + section "Upstream / Private Peers"
-          + lib.concatMapStringsSep "\n" (externalPeerBlock externalBgpPreference) b.externalPeers
+          + lib.concatMapStringsSep "\n" (
+            peer: externalPeerBlock externalBgpPreference (inheritVrf b peer)
+          ) b.externalPeers
           + lib.optionalString (b.routeCollectors != [ ]) (
             "\n"
             + section "Route Collector"
-            + lib.concatMapStringsSep "\n" (routeCollectorPeerBlock externalBgpPreference) b.routeCollectors
+            + lib.concatMapStringsSep "\n" (
+              peer: routeCollectorPeerBlock externalBgpPreference (inheritVrf b peer)
+            ) b.routeCollectors
           )
           + lib.optionalString (b.locix.ipv6Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv6)"
-            + locixTemplate "ipv6" false b.locix
+            + locixTemplate "ipv6" false (inheritVrf b b.locix)
             + "\n"
-            + locixTemplate "ipv6" true b.locix
+            + locixTemplate "ipv6" true (inheritVrf b b.locix)
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv6") b.locix.ipv6Peers
           )
           + lib.optionalString (b.locix.ipv4Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv4)"
-            + locixTemplate "ipv4" false b.locix
+            + locixTemplate "ipv4" false (inheritVrf b b.locix)
             + "\n"
-            + locixTemplate "ipv4" true b.locix
+            + locixTemplate "ipv4" true (inheritVrf b b.locix)
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv4") b.locix.ipv4Peers
           )
         )
     + lib.optionalString (b.clients != [ ]) (
-      "\n" + section "eBGP: Private AS Customers" + clientTemplate + "\n" + clientBlocks b.clients
+      "\n" + section "eBGP: Private AS Customers" + clientTemplate + "\n" + clientBlocks b b.clients
     );
 
   customerRouterConfig =
@@ -1194,20 +1216,23 @@ in
             [ cfg.backbone.directInterface ]
             ++ lib.concatMap (
               client:
-              lib.concatMap (
-                session: lib.optional (session.bfd or false) session.bfdInterface
-              ) client.sessions
+              lib.concatMap (session: lib.optional (session.bfd or false) session.bfdInterface) client.sessions
             ) cfg.backbone.clients
           else
             let
               bfd = cfg.customerRouter.bfd or { };
             in
             lib.optional (bfd.enable or false) bfd.interface;
-        waitForAddresses = map (
-          interface: "systemd-networkd-wait-online@${interface}:degraded.service"
-        ) waitInterfaces;
+        vrfInterfaces =
+          if cfg.profile == "backbone" then
+            lib.optional ((cfg.backbone.vrf or null) != null) cfg.backbone.vrf
+          else
+            lib.optional ((cfg.customerRouter.vrf or null) != null) cfg.customerRouter.vrf;
+        waitForAddresses =
+          map (interface: "systemd-networkd-wait-online@${interface}:degraded.service") waitInterfaces
+          ++ map (interface: "systemd-networkd-wait-online@${interface}:carrier.service") vrfInterfaces;
       in
-      lib.mkIf (waitInterfaces != [ ]) {
+      lib.mkIf (waitForAddresses != [ ]) {
         wants = waitForAddresses;
         after = waitForAddresses;
       };

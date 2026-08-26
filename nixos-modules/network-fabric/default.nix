@@ -2,12 +2,19 @@
 let
   cfg = config.tiu.networkFabric;
 
-  optionalAttr = cond: name: value: lib.optionalAttrs cond { ${name} = value; };
+  optionalAttr =
+    cond: name: value:
+    lib.optionalAttrs cond { ${name} = value; };
 
   addressAttrs = addresses: map (address: { Address = address; }) addresses;
 
-  disableIPv4ReversePathFilter = networks:
-    lib.mapAttrs (_: network:
+  # Merged into a network's networkConfig to enslave the link to a VRF.
+  vrfNetworkConfig = vrf: lib.optionalAttrs (vrf != null) { VRF = vrf; };
+
+  disableIPv4ReversePathFilter =
+    networks:
+    lib.mapAttrs (
+      _: network:
       network
       // {
         networkConfig = (network.networkConfig or { }) // {
@@ -16,10 +23,10 @@ let
       }
     ) networks;
 
-  acceptDegradedAsOnline = networks:
+  acceptDegradedAsOnline =
+    networks:
     lib.mapAttrs (
-      _:
-      network:
+      _: network:
       network
       // {
         linkConfig = (network.linkConfig or { }) // {
@@ -28,174 +35,226 @@ let
       }
     ) networks;
 
-  generatedInterfaceNetworks =
-    lib.mapAttrs' (
-      name: _:
-      lib.nameValuePair "40-${name}" {
-        networkConfig.IPv4ReversePathFilter = "no";
-      }
-    ) config.networking.interfaces;
+  generatedInterfaceNetworks = lib.mapAttrs' (
+    name: _:
+    lib.nameValuePair "40-${name}" {
+      networkConfig.IPv4ReversePathFilter = "no";
+    }
+  ) config.networking.interfaces;
 
-  generatedDummyNetworks =
-    lib.mapAttrs' (
-      name: dummy:
-      lib.nameValuePair (if dummy.networkName == null then "30-${name}" else dummy.networkName) {
-        matchConfig.Name = dummy.name;
-        addresses = addressAttrs dummy.addresses;
+  generatedVrfNetdevs = lib.mapAttrs' (
+    name: vrf:
+    lib.nameValuePair (if vrf.netdevName == null then "25-${name}" else vrf.netdevName) {
+      netdevConfig = {
+        Kind = "vrf";
+        Name = vrf.name;
       }
-    ) cfg.dummyInterfaces;
+      // lib.optionalAttrs (vrf.description != null) {
+        Description = vrf.description;
+      };
+      vrfConfig.Table = vrf.table;
+    }
+  ) cfg.vrfs;
 
-  generatedDummyNetdevs =
-    lib.mapAttrs' (
-      name: dummy:
-      lib.nameValuePair (if dummy.netdevName == null then "30-${name}" else dummy.netdevName) {
-        netdevConfig =
-          {
-            Kind = "dummy";
-            Name = dummy.name;
-          }
-          // lib.optionalAttrs (dummy.description != null) {
-            Description = dummy.description;
-          };
+  # "<destination> dev <vrf>" routes: the packet is looked up a second time in the
+  # target VRF's table. This is how the default VRF gets a default route without
+  # holding any BGP-learned route itself.
+  vrfLeakRoutes =
+    vrf:
+    map (
+      leak:
+      {
+        Destination = leak.destination;
+        Table = leak.table;
       }
-    ) cfg.dummyInterfaces;
-
-  generatedVlanNetdevs =
-    lib.mapAttrs' (
-      name: vlan:
-      lib.nameValuePair (if vlan.netdevName == null then "30-${name}" else vlan.netdevName) {
-        netdevConfig = {
-          Kind = "vlan";
-          Name = vlan.name;
-        };
-        vlanConfig.Id = vlan.id;
+      // lib.optionalAttrs (leak.metric != null) {
+        Metric = leak.metric;
       }
-    ) cfg.vlans;
+      // lib.optionalAttrs (leak.preferredSource != null) {
+        PreferredSource = leak.preferredSource;
+      }
+    ) (lib.filter (leak: leak.vrf == vrf.name) cfg.leakRoutes);
 
-  generatedTunnelNetworks = lib.listToAttrs (
+  generatedVrfNetworks = lib.mapAttrs' (
+    name: vrf:
+    lib.nameValuePair (if vrf.networkName == null then "25-${name}" else vrf.networkName) {
+      matchConfig.Name = vrf.name;
+      networkConfig.LinkLocalAddressing = "no";
+      # A VRF device never reaches "degraded": it carries no address of its own.
+      linkConfig.RequiredForOnline = "carrier";
+      routes = vrfLeakRoutes vrf;
+    }
+  ) cfg.vrfs;
+
+  generatedDummyNetworks = lib.mapAttrs' (
+    name: dummy:
+    lib.nameValuePair (if dummy.networkName == null then "30-${name}" else dummy.networkName) {
+      matchConfig.Name = dummy.name;
+      addresses = addressAttrs dummy.addresses;
+      networkConfig = vrfNetworkConfig dummy.vrf;
+    }
+  ) cfg.dummyInterfaces;
+
+  generatedDummyNetdevs = lib.mapAttrs' (
+    name: dummy:
+    lib.nameValuePair (if dummy.netdevName == null then "30-${name}" else dummy.netdevName) {
+      netdevConfig = {
+        Kind = "dummy";
+        Name = dummy.name;
+      }
+      // lib.optionalAttrs (dummy.description != null) {
+        Description = dummy.description;
+      };
+    }
+  ) cfg.dummyInterfaces;
+
+  generatedVlanNetdevs = lib.mapAttrs' (
+    name: vlan:
+    lib.nameValuePair (if vlan.netdevName == null then "30-${name}" else vlan.netdevName) {
+      netdevConfig = {
+        Kind = "vlan";
+        Name = vlan.name;
+      };
+      vlanConfig.Id = vlan.id;
+    }
+  ) cfg.vlans;
+
+  # With a 1500-byte underlay, ip6tnl has 1460 bytes after the outer IPv6
+  # header. IPv4 fragments are aligned to eight-byte units, so each full
+  # fragment carries 1440 bytes. Two fragments therefore reassemble a
+  # 2900-byte GRE packet, leaving 2876 bytes after IPv4 and GRE headers.
+  ip6tnlMtu = link: link.physicalMtuBytes - link.outerIPv6HeaderBytes;
+  fragmentDataBytes = link: builtins.div (ip6tnlMtu link - link.intermediateIPv4HeaderBytes) 8 * 8;
+  greMtu = link: link.maximumOuterPacketCount * fragmentDataBytes link - link.greHeaderBytes;
+
+  generatedBackboneLinkNetworks = lib.listToAttrs (
     lib.concatLists (
-      lib.mapAttrsToList (
-        name: tunnel:
-        [
-          (lib.nameValuePair (if tunnel.gre.networkName == null then "30-gre-${name}" else tunnel.gre.networkName) {
-            matchConfig.Name = tunnel.gre.name;
-            addresses = addressAttrs tunnel.gre.addresses;
-            linkConfig =
-              {
-                MTUBytes = tunnel.gre.mtuBytes;
-              }
-              // lib.optionalAttrs tunnel.gre.multicast {
-                Multicast = "yes";
-              };
-          })
-          (lib.nameValuePair (if tunnel.ip6tnl.networkName == null then "30-ip6tnl-${name}" else tunnel.ip6tnl.networkName) {
-            matchConfig.Name = tunnel.ip6tnl.name;
-            addresses = addressAttrs tunnel.ip6tnl.addresses;
-            linkConfig.MTUBytes = tunnel.ip6tnl.mtuBytes;
-            networkConfig.Tunnel = [
-              tunnel.gre.name
-            ];
-          })
-        ]
-      ) cfg.tunnels
+      lib.mapAttrsToList (name: link: [
+        (lib.nameValuePair (if link.networkName == null then "30-gre-${name}" else link.networkName) {
+          matchConfig.Name = link.interfaceName;
+          addresses = addressAttrs link.addresses;
+          networkConfig = vrfNetworkConfig link.vrf;
+          linkConfig = {
+            MTUBytes = greMtu link;
+          }
+          // lib.optionalAttrs link.multicast {
+            Multicast = "yes";
+          };
+        })
+        (lib.nameValuePair
+          (if link.transport.networkName == null then "30-ip6tnl-${name}" else link.transport.networkName)
+          {
+            matchConfig.Name = link.transport.interfaceName;
+            addresses = addressAttrs link.transport.addresses;
+            linkConfig.MTUBytes = ip6tnlMtu link;
+            networkConfig = {
+              Tunnel = [
+                link.interfaceName
+              ];
+            }
+            // vrfNetworkConfig link.transport.vrf;
+          }
+        )
+      ]) cfg.backboneLinks
     )
   );
 
-  generatedTunnelNetdevs = lib.listToAttrs (
+  generatedBackboneLinkNetdevs = lib.listToAttrs (
     lib.concatLists (
-      lib.mapAttrsToList (
-        name: tunnel:
-        [
-          (lib.nameValuePair (if tunnel.gre.netdevName == null then "30-gre-${name}" else tunnel.gre.netdevName) {
-            netdevConfig = {
-              Kind = "gre";
-              Name = tunnel.gre.name;
-              Description = tunnel.gre.description;
-            };
-            tunnelConfig = {
-              Local = tunnel.gre.local;
-              Remote = tunnel.gre.remote;
-              DiscoverPathMTU = false;
-              IgnoreDontFragment = true;
-            };
-          })
-          (lib.nameValuePair (if tunnel.ip6tnl.netdevName == null then "30-ip6tnl-${name}" else tunnel.ip6tnl.netdevName) {
+      lib.mapAttrsToList (name: link: [
+        (lib.nameValuePair (if link.netdevName == null then "30-gre-${name}" else link.netdevName) {
+          netdevConfig = {
+            Kind = "gre";
+            Name = link.interfaceName;
+            Description = link.description;
+          };
+          tunnelConfig = {
+            Local = link.endpoints.local;
+            Remote = link.endpoints.remote;
+            DiscoverPathMTU = false;
+            IgnoreDontFragment = true;
+          };
+        })
+        (lib.nameValuePair
+          (if link.transport.netdevName == null then "30-ip6tnl-${name}" else link.transport.netdevName)
+          {
             netdevConfig = {
               Kind = "ip6tnl";
-              Name = tunnel.ip6tnl.name;
-              Description = tunnel.ip6tnl.description;
+              Name = link.transport.interfaceName;
+              Description = link.transport.description;
             };
             tunnelConfig = {
               Mode = "ipip6";
-              Local = tunnel.ip6tnl.local;
-              Remote = tunnel.ip6tnl.remote;
-              FooOverUDP = true;
-              FOUDestinationPort = tunnel.ip6tnl.fouDestinationPort;
+              Local = link.transport.endpoints.local;
+              Remote = link.transport.endpoints.remote;
+              EncapsulationLimit = "none";
             };
-          })
-        ]
-      ) cfg.tunnels
+          }
+        )
+      ]) cfg.backboneLinks
     )
   );
 
-  tunnelUdpPorts = lib.mapAttrsToList (_: tunnel: tunnel.ip6tnl.fouDestinationPort) cfg.tunnels;
-  firewallUdpPorts =
-    lib.unique (
-      cfg.firewall.extraUDPPorts
-      ++ lib.optionals cfg.firewall.enableBfd cfg.firewall.bfdPorts
-      ++ lib.optionals cfg.firewall.enableBabel [
-        6696
-      ]
-      ++ tunnelUdpPorts
-    );
+  firewallUdpPorts = lib.unique (
+    cfg.firewall.extraUDPPorts
+    ++ lib.optionals cfg.firewall.enableBfd cfg.firewall.bfdPorts
+    ++ lib.optionals cfg.firewall.enableBabel [
+      6696
+    ]
+  );
 
   mssClampInterfaces =
-    cfg.mssClamp.extraInterfaces ++ lib.mapAttrsToList (_: tunnel: tunnel.gre.name) cfg.tunnels;
-  grePayloadMtu =
-    cfg.mssClamp.outerMtuBytes
-    - cfg.mssClamp.ipv6HeaderBytes
-    - cfg.mssClamp.udpHeaderBytes
-    - cfg.mssClamp.ipv4HeaderBytes
-    - cfg.mssClamp.greHeaderBytes;
-  ipv4Mss = grePayloadMtu - cfg.mssClamp.ipv4HeaderBytes - cfg.mssClamp.tcpHeaderBytes;
-  ipv6Mss = grePayloadMtu - cfg.mssClamp.ipv6HeaderBytes - cfg.mssClamp.tcpHeaderBytes;
-  mssClampRules = lib.concatMapStringsSep "\n" (
-    dev:
-    let
-      nftDev = builtins.toJSON dev;
-    in
-    ''
-      iifname ${nftDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
-      oifname ${nftDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
-      iifname ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
-      oifname ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
-    ''
-  ) mssClampInterfaces;
+    cfg.mssClamp.extraInterfaces ++ lib.mapAttrsToList (_: link: link.interfaceName) cfg.backboneLinks;
+  mssClampRulesFor =
+    direction:
+    lib.concatMapStringsSep "\n"
+      (
+        item:
+        let
+          dev = item.interfaceName;
+          nftDev = builtins.toJSON dev;
+          ipv4Mss = item.physicalMtuBytes - item.encapsulationOverheadBytes - 20 - 20;
+          ipv6Mss = item.physicalMtuBytes - item.encapsulationOverheadBytes - 40 - 20;
+        in
+        ''
+          ${direction} ${nftDev} meta nfproto ipv4 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv4Mss} tcp option maxseg size set ${toString ipv4Mss}
+          ${direction} ${nftDev} meta nfproto ipv6 meta l4proto tcp tcp flags & syn == syn tcp option maxseg size gt ${toString ipv6Mss} tcp option maxseg size set ${toString ipv6Mss}
+        ''
+      )
+      (
+        (lib.mapAttrsToList (_: link: {
+          inherit (link) interfaceName physicalMtuBytes encapsulationOverheadBytes;
+        }) cfg.backboneLinks)
+        ++ map (interfaceName: {
+          inherit interfaceName;
+          physicalMtuBytes = cfg.mssClamp.physicalMtuBytes;
+          encapsulationOverheadBytes = cfg.mssClamp.encapsulationOverheadBytes;
+        }) cfg.mssClamp.extraInterfaces
+      );
+  mssClampIngressRules = mssClampRulesFor "iifname";
+  mssClampEgressRules = mssClampRulesFor "oifname";
 
   peerSourceFilterSetName =
     name: family:
     "peer_source_${lib.replaceStrings [ "-" "." ":" ] [ "_" "_" "_" ] name}_${family}_sources";
   peerSourceFilterSets = lib.concatStringsSep "\n" (
     lib.flatten (
-      lib.mapAttrsToList (
-        name: peer:
-        [
-          (lib.optionalString (peer.ipv4Sources != [ ]) ''
-            set ${peerSourceFilterSetName name "ipv4"} {
-              type ipv4_addr
-              flags interval
-              elements = { ${lib.concatStringsSep ", " peer.ipv4Sources} }
-            }
-          '')
-          (lib.optionalString (peer.ipv6Sources != [ ]) ''
-            set ${peerSourceFilterSetName name "ipv6"} {
-              type ipv6_addr
-              flags interval
-              elements = { ${lib.concatStringsSep ", " peer.ipv6Sources} }
-            }
-          '')
-        ]
-      ) cfg.firewall.peerSourceFilters
+      lib.mapAttrsToList (name: peer: [
+        (lib.optionalString (peer.ipv4Sources != [ ]) ''
+          set ${peerSourceFilterSetName name "ipv4"} {
+            type ipv4_addr
+            flags interval
+            elements = { ${lib.concatStringsSep ", " peer.ipv4Sources} }
+          }
+        '')
+        (lib.optionalString (peer.ipv6Sources != [ ]) ''
+          set ${peerSourceFilterSetName name "ipv6"} {
+            type ipv6_addr
+            flags interval
+            elements = { ${lib.concatStringsSep ", " peer.ipv6Sources} }
+          }
+        '')
+      ]) cfg.firewall.peerSourceFilters
     )
   );
   peerSourceFilterRules = lib.concatStringsSep "\n" (
@@ -210,15 +269,15 @@ let
         [
           (
             if peer.ipv4Sources == [ ] then
-              ''iifname ${nftInterface} meta nfproto ipv4 drop''
+              "iifname ${nftInterface} meta nfproto ipv4 drop"
             else
-              ''iifname ${nftInterface} meta nfproto ipv4 ip saddr != @${ipv4SetName} drop''
+              "iifname ${nftInterface} meta nfproto ipv4 ip saddr != @${ipv4SetName} drop"
           )
           (
             if peer.ipv6Sources == [ ] then
-              ''iifname ${nftInterface} meta nfproto ipv6 drop''
+              "iifname ${nftInterface} meta nfproto ipv6 drop"
             else
-              ''iifname ${nftInterface} meta nfproto ipv6 ip6 saddr != @${ipv6SetName} drop''
+              "iifname ${nftInterface} meta nfproto ipv6 ip6 saddr != @${ipv6SetName} drop"
           )
         ]
       ) cfg.firewall.peerSourceFilters
@@ -228,16 +287,13 @@ let
     name:
     "peer_link_local_${lib.replaceStrings [ "-" "." ":" ] [ "_" "_" "_" ] name}_ipv4_destinations";
   peerLinkLocalIsolationSets = lib.concatStringsSep "\n" (
-    lib.mapAttrsToList (
-      name: peer:
-      ''
-        set ${peerLinkLocalIsolationSetName name} {
-          type ipv4_addr
-          flags interval
-          elements = { ${lib.concatStringsSep ", " peer.ipv4AllowedDestinations} }
-        }
-      ''
-    ) cfg.firewall.peerLinkLocalIsolation
+    lib.mapAttrsToList (name: peer: ''
+      set ${peerLinkLocalIsolationSetName name} {
+        type ipv4_addr
+        flags interval
+        elements = { ${lib.concatStringsSep ", " peer.ipv4AllowedDestinations} }
+      }
+    '') cfg.firewall.peerLinkLocalIsolation
   );
   peerLinkLocalIsolationRules = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (
@@ -246,10 +302,10 @@ let
         nftInterface = builtins.toJSON peer.interface;
         ipv4SetName = peerLinkLocalIsolationSetName name;
       in
-      ''iifname ${nftInterface} ip daddr 169.254.0.0/16 ip daddr != @${ipv4SetName} drop''
+      "iifname ${nftInterface} ip daddr 169.254.0.0/16 ip daddr != @${ipv4SetName} drop"
     ) cfg.firewall.peerLinkLocalIsolation
   );
- in
+in
 {
   options.tiu.networkFabric = {
     enable = lib.mkEnableOption "shared network fabric generation";
@@ -278,6 +334,85 @@ let
       description = "Additional raw systemd.network.netdevs entries.";
     };
 
+    vrfs = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            name = lib.mkOption { type = lib.types.str; };
+            table = lib.mkOption {
+              type = lib.types.int;
+              description = "Kernel routing table this VRF owns.";
+            };
+            networkName = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            netdevName = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            description = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+          };
+        }
+      );
+      default = { };
+      description = ''
+        VRF devices generated as both netdev and network units. Named "25-*" so they
+        exist before the "30-*" links that enslave themselves to them.
+      '';
+    };
+
+    leakRoutes = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.submodule {
+          options = {
+            vrf = lib.mkOption {
+              type = lib.types.str;
+              description = "Name of the VRF device the lookup is handed to.";
+            };
+            destination = lib.mkOption { type = lib.types.str; };
+            table = lib.mkOption {
+              type = lib.types.str;
+              default = "main";
+              description = "Table the leak route itself is installed in.";
+            };
+            metric = lib.mkOption {
+              type = lib.types.nullOr lib.types.int;
+              default = null;
+            };
+            preferredSource = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = ''
+                Source address for traffic taking this leak.
+
+                IPv6 only. The kernel rejects a prefsrc on an IPv4 leak route with
+                "Invalid prefsrc address", and networkd then retries until it marks
+                the link failed -- taking the leak route with it, so the table is
+                left with no IPv4 default at all. Verified that this happens whether
+                the address sits on a device inside the VRF or on the VRF device
+                itself, and with Scope=global; there is no working IPv4 form.
+                IPv4 therefore always uses whatever inet_select_addr() picks from the
+                VRF's slaves, which is the transit interface address.
+
+                Prefer a transit address over a loopback here: a loopback is only
+                reachable while its covering prefix is being announced, so sourcing
+                the management plane from it defeats the point of separating it.
+              '';
+            };
+          };
+        }
+      );
+      default = [ ];
+      description = ''
+        Routes of the form "<destination> dev <vrf> table <table>", resolving the
+        destination in the target VRF's table instead of the table they live in.
+      '';
+    };
+
     dummyInterfaces = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule {
@@ -298,6 +433,10 @@ let
             addresses = lib.mkOption {
               type = lib.types.listOf lib.types.str;
               default = [ ];
+            };
+            vrf = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
             };
           };
         }
@@ -323,45 +462,79 @@ let
       description = "VLAN netdevs generated from host data.";
     };
 
-    tunnels = lib.mkOption {
+    backboneLinks = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule {
           options = {
-            gre = lib.mkOption {
+            physicalMtuBytes = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 1500;
+              description = "MTU of the public IPv6 underlay.";
+            };
+            maximumOuterPacketCount = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 2;
+              description = "Maximum full-sized outer IPv6 packets used for one logical packet.";
+            };
+            encapsulationOverheadBytes = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 64;
+              description = "Outer IPv6, intermediate IPv4, and GRE overhead used for MSS and shaping.";
+            };
+            outerIPv6HeaderBytes = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 40;
+              internal = true;
+            };
+            intermediateIPv4HeaderBytes = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 20;
+              internal = true;
+            };
+            greHeaderBytes = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 4;
+              internal = true;
+            };
+            interfaceName = lib.mkOption { type = lib.types.str; };
+            networkName = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            netdevName = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            description = lib.mkOption {
+              type = lib.types.str;
+              default = "Logical backbone interface for IGP";
+            };
+            addresses = lib.mkOption { type = lib.types.listOf lib.types.str; };
+            multicast = lib.mkOption {
+              type = lib.types.bool;
+              default = true;
+            };
+            vrf = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            endpoints = lib.mkOption {
               type = lib.types.submodule {
                 options = {
-                  name = lib.mkOption { type = lib.types.str; };
-                  networkName = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                  };
-                  netdevName = lib.mkOption {
-                    type = lib.types.nullOr lib.types.str;
-                    default = null;
-                  };
-                  description = lib.mkOption {
-                    type = lib.types.str;
-                    default = "Interface for IGP";
-                  };
                   local = lib.mkOption { type = lib.types.str; };
                   remote = lib.mkOption { type = lib.types.str; };
-                  addresses = lib.mkOption { type = lib.types.listOf lib.types.str; };
-                  mtuBytes = lib.mkOption {
-                    type = lib.types.int;
-                    default = 1500;
-                  };
-                  multicast = lib.mkOption {
-                    type = lib.types.bool;
-                    default = true;
-                  };
                 };
               };
             };
-
-            ip6tnl = lib.mkOption {
+            transport = lib.mkOption {
               type = lib.types.submodule {
                 options = {
-                  name = lib.mkOption { type = lib.types.str; };
+                  type = lib.mkOption {
+                    type = lib.types.enum [ "gre-over-ip6" ];
+                    default = "gre-over-ip6";
+                    description = "Current transport; later transports keep the logical link model.";
+                  };
+                  interfaceName = lib.mkOption { type = lib.types.str; };
                   networkName = lib.mkOption {
                     type = lib.types.nullOr lib.types.str;
                     default = null;
@@ -372,15 +545,20 @@ let
                   };
                   description = lib.mkOption {
                     type = lib.types.str;
-                    default = "Outer IPv4 tunnel for GRE";
+                    default = "Fragmentable IPv4 intermediary for GRE over IPv6";
                   };
-                  local = lib.mkOption { type = lib.types.str; };
-                  remote = lib.mkOption { type = lib.types.str; };
                   addresses = lib.mkOption { type = lib.types.listOf lib.types.str; };
-                  fouDestinationPort = lib.mkOption { type = lib.types.port; };
-                  mtuBytes = lib.mkOption {
-                    type = lib.types.int;
-                    default = 1452;
+                  endpoints = lib.mkOption {
+                    type = lib.types.submodule {
+                      options = {
+                        local = lib.mkOption { type = lib.types.str; };
+                        remote = lib.mkOption { type = lib.types.str; };
+                      };
+                    };
+                  };
+                  vrf = lib.mkOption {
+                    type = lib.types.nullOr lib.types.str;
+                    default = null;
                   };
                 };
               };
@@ -389,7 +567,7 @@ let
         }
       );
       default = { };
-      description = "GRE-over-ip6tnl tunnel endpoints.";
+      description = "Transport-neutral logical backbone links and their current GRE-over-IPv6 transport.";
     };
 
     firewall = {
@@ -467,29 +645,13 @@ let
         type = lib.types.listOf lib.types.str;
         default = [ ];
       };
-      outerMtuBytes = lib.mkOption {
+      physicalMtuBytes = lib.mkOption {
         type = lib.types.int;
         default = 1500;
       };
-      ipv6HeaderBytes = lib.mkOption {
+      encapsulationOverheadBytes = lib.mkOption {
         type = lib.types.int;
-        default = 40;
-      };
-      udpHeaderBytes = lib.mkOption {
-        type = lib.types.int;
-        default = 8;
-      };
-      ipv4HeaderBytes = lib.mkOption {
-        type = lib.types.int;
-        default = 20;
-      };
-      greHeaderBytes = lib.mkOption {
-        type = lib.types.int;
-        default = 4;
-      };
-      tcpHeaderBytes = lib.mkOption {
-        type = lib.types.int;
-        default = 20;
+        default = 64;
       };
     };
   };
@@ -498,18 +660,18 @@ let
     networking = {
       interfaces = if cfg.forceInterfaces then lib.mkForce cfg.interfaces else cfg.interfaces;
       firewall.allowedUDPPorts = firewallUdpPorts;
+      # These match on the ingress interface, so they hook prerouting rather than
+      # input/forward: once a link is enslaved to a VRF, iifname in the input and
+      # forward hooks reads as the VRF device, not the interface, and the rules
+      # silently stop matching. prerouting runs before that swap and covers the
+      # local-delivery and forwarded paths in a single chain.
       nftables.tables."peer-source-filter" = lib.mkIf (cfg.firewall.peerSourceFilters != { }) {
         family = "inet";
         content = ''
           ${peerSourceFilterSets}
 
-          chain input {
-            type filter hook input priority filter; policy accept;
-          ${peerSourceFilterRules}
-          }
-
-          chain forward {
-            type filter hook forward priority filter; policy accept;
+          chain prerouting {
+            type filter hook prerouting priority filter; policy accept;
           ${peerSourceFilterRules}
           }
         '';
@@ -519,13 +681,8 @@ let
         content = ''
           ${peerLinkLocalIsolationSets}
 
-          chain input {
-            type filter hook input priority filter; policy accept;
-          ${peerLinkLocalIsolationRules}
-          }
-
-          chain forward {
-            type filter hook forward priority filter; policy accept;
+          chain prerouting {
+            type filter hook prerouting priority filter; policy accept;
           ${peerLinkLocalIsolationRules}
           }
         '';
@@ -533,10 +690,18 @@ let
       nftables.tables."mss-clamp" = lib.mkIf (cfg.mssClamp.enable && mssClampInterfaces != [ ]) {
         family = "inet";
         content = ''
+          # Ingress clamping hooks prerouting for the same reason as above; oifname
+          # keeps working in forward, so the egress half stays where it was.
+          chain prerouting {
+            type filter hook prerouting priority mangle; policy accept;
+
+          ${mssClampIngressRules}
+          }
+
           chain forward {
             type filter hook forward priority mangle; policy accept;
 
-          ${mssClampRules}
+          ${mssClampEgressRules}
           }
         '';
       };
@@ -546,23 +711,27 @@ let
       networks = lib.mkMerge [
         (acceptDegradedAsOnline (
           disableIPv4ReversePathFilter (
-            generatedDummyNetworks // generatedTunnelNetworks // cfg.networks
+            generatedVrfNetworks // generatedDummyNetworks // generatedBackboneLinkNetworks // cfg.networks
           )
         ))
         (acceptDegradedAsOnline generatedInterfaceNetworks)
       ];
-      netdevs = generatedDummyNetdevs // generatedVlanNetdevs // generatedTunnelNetdevs // cfg.netdevs;
+      netdevs =
+        generatedVrfNetdevs
+        // generatedDummyNetdevs
+        // generatedVlanNetdevs
+        // generatedBackboneLinkNetdevs
+        // cfg.netdevs;
       config = lib.mkIf cfg.forwarding.enable {
-        networkConfig =
-          {
-            IPv6Forwarding = true;
-            IPv4Forwarding = true;
-            ManageForeignRoutes = false;
-            ManageForeignRoutingPolicyRules = false;
-          }
-          // lib.optionalAttrs (cfg.forwarding.manageForeignNextHops != null) {
-            ManageForeignNextHops = cfg.forwarding.manageForeignNextHops;
-          };
+        networkConfig = {
+          IPv6Forwarding = true;
+          IPv4Forwarding = true;
+          ManageForeignRoutes = false;
+          ManageForeignRoutingPolicyRules = false;
+        }
+        // lib.optionalAttrs (cfg.forwarding.manageForeignNextHops != null) {
+          ManageForeignNextHops = cfg.forwarding.manageForeignNextHops;
+        };
       };
     };
   };

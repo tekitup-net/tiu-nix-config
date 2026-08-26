@@ -1,6 +1,6 @@
 { inputs, ... }:
 let
-  trafficShaping = import ../backbone-traffic-shaping.nix;
+  trafficShaping = import ../../nixos-modules/traffic-shaping/backbone.nix;
 in
 {
   imports = [
@@ -33,16 +33,44 @@ in
   tiu.networkFabric = {
     enable = true;
     interfaces = {
+      # ens18: port to an IXP that is not turned up on our side yet.
       ens18.useDHCP = false;
       ens20.useDHCP = false;
       ens21.useDHCP = false;
     };
+
+    vrfs.inet = {
+      name = "vrf-inet";
+      table = 100;
+      description = "Forwarding plane: transit, peering, backbone and the full tables";
+    };
+
+    # The default table keeps a plain static default out of ens21 -- the same
+    # interface the tunnels use -- resolved one level down in vrf-inet.
+    leakRoutes = [
+      {
+        vrf = "vrf-inet";
+        destination = "0.0.0.0/0";
+      }
+      {
+        vrf = "vrf-inet";
+        destination = "::/0";
+        # Source host-originated traffic from ens21 (Servperso), not the loopback: the
+        # loopback is only reachable while 2a0c:b641:890::/44 is actually being
+        # announced, so using it would break the management plane exactly when
+        # BIRD is down. The transit address sits in the upstream's own space and
+        # is returnable regardless. IPv4 is forced to the same choice -- the
+        # kernel rejects a prefsrc on an IPv4 leak route entirely.
+        preferredSource = "2a0c:b640:10::203";
+      }
+    ];
 
     dummyInterfaces.loopback = {
       name = "dummy";
       networkName = "30-loopback";
       netdevName = "30-loopback";
       description = "Store the global IP addresses";
+      vrf = "vrf-inet";
       addresses = [
         "2a0c:b641:890:ffff::1/128"
         "191.96.88.1/32"
@@ -52,18 +80,20 @@ in
     networks = {
       "30-main-upstream" = {
         matchConfig.PermanentMACAddress = "bc:24:11:42:f3:34";
+        networkConfig.VRF = "vrf-inet";
         addresses = [
           { Address = "194.28.99.203/27"; }
           { Address = "2a0c:b640:10::203/112"; }
         ];
         routes = [
+          # Ordinary default: in table 100 nothing competes with it. BIRD never
+          # exports a default to the kernel (filter_from_upstream_* and
+          # is_valid_network() both reject 0.0.0.0/0 and ::/0).
           {
             Gateway = "194.28.99.222";
-            Metric = 2147483646;
           }
           {
             Gateway = "2a0c:b640:10::ffff";
-            Metric = 2147483646;
           }
           {
             Gateway = "2a0c:b640:10::ffff";
@@ -84,22 +114,9 @@ in
         ];
       };
 
-      "30-extra-upstream" = {
-        matchConfig.PermanentMACAddress = "bc:24:11:76:c9:2d";
-        addresses = [
-          { Address = "10.192.72.31/24"; }
-          { Address = "2a0c:b641:870::31/112"; }
-        ];
-        routes = [
-          {
-            Gateway = "2a0c:b641:870::ffff";
-            Metric = 2147483647;
-          }
-        ];
-      };
-
       "30-locix-dus" = {
         matchConfig.PermanentMACAddress = "bc:24:11:29:c6:a4";
+        networkConfig.VRF = "vrf-inet";
         addresses = [
           { Address = "185.1.155.74/24"; }
           { Address = "2a0c:b641:701::a5:20:8674:1/64"; }
@@ -107,36 +124,50 @@ in
       };
     };
 
-    tunnels = {
+    backboneLinks = {
       "fr-mlh1" = {
-        gre = {
-          name = "gre_fr_mlh1";
+        physicalMtuBytes = 1500;
+        maximumOuterPacketCount = 2;
+        encapsulationOverheadBytes = 64;
+        interfaceName = "gre_fr_mlh1";
+        vrf = "vrf-inet";
+        endpoints = {
           local = "169.254.1.1";
           remote = "169.254.1.2";
-          addresses = [ "fe80::1:1/64" ];
         };
-        ip6tnl = {
-          name = "ip6tnl_fr_mlh1";
-          local = "2a0c:b640:10::203";
-          remote = "2001:861:4f46:24b0::17";
+        addresses = [ "fe80::1:1/64" ];
+        transport = {
+          type = "gre-over-ip6";
+          interfaceName = "ip6tnl_fr_mlh1";
+          vrf = "vrf-inet";
           addresses = [ "169.254.1.1/30" ];
-          fouDestinationPort = 29035;
+          endpoints = {
+            local = "2a0c:b640:10::203";
+            remote = "2001:861:4f46:24b0::17";
+          };
         };
       };
 
       "fr-par1" = {
-        gre = {
-          name = "gre_fr_par1";
+        physicalMtuBytes = 1500;
+        maximumOuterPacketCount = 2;
+        encapsulationOverheadBytes = 64;
+        interfaceName = "gre_fr_par1";
+        vrf = "vrf-inet";
+        endpoints = {
           local = "169.254.3.2";
           remote = "169.254.3.1";
-          addresses = [ "fe80::3:2/64" ];
         };
-        ip6tnl = {
-          name = "ip6tnl_fr_par1";
-          local = "2a0c:b640:10::203";
-          remote = "2a0c:b641:14f:ffff:176:160:190:11";
+        addresses = [ "fe80::3:2/64" ];
+        transport = {
+          type = "gre-over-ip6";
+          interfaceName = "ip6tnl_fr_par1";
+          vrf = "vrf-inet";
           addresses = [ "169.254.3.2/30" ];
-          fouDestinationPort = 22587;
+          endpoints = {
+            local = "2a0c:b640:10::203";
+            remote = "2a0c:b641:14f:ffff:176:160:190:11";
+          };
         };
       };
     };
@@ -154,8 +185,9 @@ in
       myIPv6 = "2a0c:b641:890:ffff::1";
       myIPv4 = "191.96.88.1";
       includeLocixFilters = true;
+      vrf = "vrf-inet";
+      kernelTable = 100;
       kernelScanTime = 200;
-      kernelPersistLearn = true;
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
       imperativeRtbh.enable = true;

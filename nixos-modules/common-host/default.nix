@@ -82,6 +82,11 @@ in
         "89.234.141.44/32"
         "176.136.54.137/32"
         "185.118.92.233/32"
+        # Transit addresses selected by the default-table VRF leak routes. These
+        # keep router-to-router management reachable even while BIRD is down.
+        "10.66.86.17/32"
+        "94.176.160.189/32"
+        "194.28.99.203/32"
         "191.96.88.0/29"
         "191.96.88.64/32"
         # 2a00:ab80:1001:100::/64 through 2a00:ab80:1001:10f::/64.
@@ -91,6 +96,9 @@ in
         "2a01:e0a:cae:d180::/61"
         # 2001:861:4f44:cde0::/64 through 2001:861:4f44:cde3::/64.
         "2001:861:4f44:cde0::/62"
+        "2001:861:4f46:24b0::17/128"
+        "2a0c:b640:10::203/128"
+        "2a0c:b641:14f:ffff:176:160:190:11/128"
         "2a0c:b641:890:ffff::/64"
         "2a0c:b641:891:ffff::1/128"
       ];
@@ -144,6 +152,10 @@ in
         "net.ipv4.conf.default.rp_filter" = 0;
         "net.ipv4.conf.all.rp_filter" = 0;
         "net.ipv4.conf.*.rp_filter" = 0;
+        # Let unbound sockets (sshd, BIND) answer traffic arriving on a VRF slave.
+        "net.ipv4.tcp_l3mdev_accept" = 1;
+        "net.ipv4.udp_l3mdev_accept" = 1;
+        "net.ipv4.raw_l3mdev_accept" = 1;
       };
       kernelParams = [
         "zswap.enabled=1"

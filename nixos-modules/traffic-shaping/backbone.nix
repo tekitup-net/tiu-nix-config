@@ -67,6 +67,7 @@ in
 {
   common = {
     defaultRate = "1kbit";
+    encapsulationOverheadBytes = 64;
     peerTrunkAggregateRateMbit = 10000;
     absolutePriorityPrefixes = [
       {

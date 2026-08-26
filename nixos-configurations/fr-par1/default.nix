@@ -1,6 +1,6 @@
 { inputs, ... }:
 let
-  trafficShaping = import ../backbone-traffic-shaping.nix;
+  trafficShaping = import ../../nixos-modules/traffic-shaping/backbone.nix;
 in
 {
   imports = [
@@ -29,11 +29,38 @@ in
       ens18.useDHCP = false;
     };
 
+    vrfs.inet = {
+      name = "vrf-inet";
+      table = 100;
+      description = "Forwarding plane: transit, backbone and the full tables";
+    };
+
+    # The default table keeps a plain static default out of the same interface the
+    # tunnels use, resolved one level down in vrf-inet.
+    leakRoutes = [
+      {
+        vrf = "vrf-inet";
+        destination = "0.0.0.0/0";
+      }
+      {
+        vrf = "vrf-inet";
+        destination = "::/0";
+        # Source host-originated traffic from ens18 (Webconex), not the loopback: the
+        # loopback is only reachable while 2a0c:b641:890::/44 is actually being
+        # announced, so using it would break the management plane exactly when
+        # BIRD is down. The transit address sits in the upstream's own space and
+        # is returnable regardless. IPv4 is forced to the same choice -- the
+        # kernel rejects a prefsrc on an IPv4 leak route entirely.
+        preferredSource = "2a0c:b641:14f:ffff:176:160:190:11";
+      }
+    ];
+
     dummyInterfaces.loopback = {
       name = "dummy";
       networkName = "30-loopback";
       netdevName = "30-loopback";
       description = "Store the global IP addresses";
+      vrf = "vrf-inet";
       addresses = [
         "2a0c:b641:890:ffff::3/128"
         "191.96.88.3/32"
@@ -42,18 +69,20 @@ in
 
     networks."30-upstream" = {
       matchConfig.PermanentMACAddress = "2a:b6:87:0a:47:fd";
+      networkConfig.VRF = "vrf-inet";
       addresses = [
         { Address = "94.176.160.189/29"; }
         { Address = "2a0c:b641:14f:ffff:176:160:190:11/122"; }
       ];
       routes = [
+        # Ordinary default: in table 100 nothing competes with it. BIRD never
+        # exports a default to the kernel (filter_from_upstream_* and
+        # is_valid_network() both reject 0.0.0.0/0 and ::/0).
         {
           Gateway = "94.176.160.190";
-          Metric = 2147483646;
         }
         {
           Gateway = "2a0c:b641:14f:ffff:176:160:190:3";
-          Metric = 2147483646;
         }
         {
           Gateway = "2a0c:b641:14f:ffff:176:160:190:3";
@@ -74,36 +103,50 @@ in
       ];
     };
 
-    tunnels = {
+    backboneLinks = {
       "fr-mlh1" = {
-        gre = {
-          name = "gre_fr_mlh1";
+        physicalMtuBytes = 1500;
+        maximumOuterPacketCount = 2;
+        encapsulationOverheadBytes = 64;
+        interfaceName = "gre_fr_mlh1";
+        vrf = "vrf-inet";
+        endpoints = {
           local = "169.254.2.1";
           remote = "169.254.2.2";
-          addresses = [ "fe80::2:1/64" ];
         };
-        ip6tnl = {
-          name = "ip6tnl_fr_mlh1";
-          local = "2a0c:b641:14f:ffff:176:160:190:11";
-          remote = "2001:861:4f46:24b0::17";
+        addresses = [ "fe80::2:1/64" ];
+        transport = {
+          type = "gre-over-ip6";
+          interfaceName = "ip6tnl_fr_mlh1";
+          vrf = "vrf-inet";
           addresses = [ "169.254.2.1/30" ];
-          fouDestinationPort = 29574;
+          endpoints = {
+            local = "2a0c:b641:14f:ffff:176:160:190:11";
+            remote = "2001:861:4f46:24b0::17";
+          };
         };
       };
 
       "de-dus1" = {
-        gre = {
-          name = "gre_de_dus1";
+        physicalMtuBytes = 1500;
+        maximumOuterPacketCount = 2;
+        encapsulationOverheadBytes = 64;
+        interfaceName = "gre_de_dus1";
+        vrf = "vrf-inet";
+        endpoints = {
           local = "169.254.3.1";
           remote = "169.254.3.2";
-          addresses = [ "fe80::3:1/64" ];
         };
-        ip6tnl = {
-          name = "ip6tnl_de_dus1";
-          local = "2a0c:b641:14f:ffff:176:160:190:11";
-          remote = "2a0c:b640:10::203";
+        addresses = [ "fe80::3:1/64" ];
+        transport = {
+          type = "gre-over-ip6";
+          interfaceName = "ip6tnl_de_dus1";
+          vrf = "vrf-inet";
           addresses = [ "169.254.3.1/30" ];
-          fouDestinationPort = 22587;
+          endpoints = {
+            local = "2a0c:b641:14f:ffff:176:160:190:11";
+            remote = "2a0c:b640:10::203";
+          };
         };
       };
     };
@@ -121,8 +164,9 @@ in
       myIPv6 = "2a0c:b641:890:ffff::3";
       myIPv4 = "191.96.88.3";
       includeLocixFilters = false;
+      vrf = "vrf-inet";
+      kernelTable = 100;
       kernelScanTime = 200;
-      kernelPersistLearn = true;
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
       imperativeRtbh.enable = true;

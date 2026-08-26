@@ -23,7 +23,7 @@ let
       peer.rate
     else
       rateFromMbit (builtins.div (aggregateRateMbit * peer.ratePermille) 1000);
-  localLeafQdisc = "cake diffserv4 triple-isolate overhead 72";
+  localLeafQdisc = "cake diffserv4 triple-isolate overhead ${toString cfg.encapsulationOverheadBytes}";
   # CAKE/fq_codel as HTB leaves can leak dropped SKBs on affected kernels.
   peerLeafQdisc = "pfifo limit 1000";
 
@@ -72,10 +72,7 @@ let
         filter:
         let
           protocol = if filter.family == "ipv4" then "ip" else "ipv6";
-          priority =
-            filter.priority
-            + (if filter.family == "ipv4" then 0 else 100)
-            + (key.index * 1000);
+          priority = filter.priority + (if filter.family == "ipv4" then 0 else 100) + (key.index * 1000);
         in
         ''
           tc filter add dev ${lib.escapeShellArg dev} parent 10: protocol ${protocol} prio ${toString priority} flower ${key.ipKey} ${filter.prefix} classid ${htbClassId "10" filter.classMinor}
@@ -108,6 +105,11 @@ in
     enable = lib.mkEnableOption "traffic shaping service";
 
     defaultRate = lib.mkOption { type = lib.types.str; };
+    encapsulationOverheadBytes = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 64;
+      description = "GRE-over-IPv4-over-IPv6 overhead charged by CAKE.";
+    };
     tunnels = lib.mkOption {
       type = lib.types.listOf (
         lib.types.submodule {
