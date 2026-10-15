@@ -38,6 +38,7 @@ in
     inputs.srvos.nixosModules.mixins-nix-experimental
     inputs.srvos.nixosModules.mixins-trusted-nix-caches
     inputs.self.nixosModules.impermanence
+    inputs.self.nixosModules."conntrack-watch"
     inputs.self.nixosModules."periodic-curl"
     inputs.self.nixosModules.shell
     inputs.comin.nixosModules.comin
@@ -108,6 +109,8 @@ in
 
   config = {
     hardware.facter.reportPath = cfg.facterReportPath;
+
+    tiu.conntrackWatch.enable = true;
 
     sops = {
       age.keyFile = "/nix/persist/sops-nix-key.txt";
