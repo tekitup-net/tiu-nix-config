@@ -125,6 +125,7 @@ let
     in
     ''
       protocol bgp ${peer.protocolName} {
+          ${lib.optionalString (peer.disabled or false) "disabled;"}
           local MY_IPV6 as MY_AS;
           neighbor ${peer.neighbor} as MY_AS;
       ${vrfLine "    " peer}    enable extended messages on;
@@ -716,6 +717,7 @@ let
     + ''
         protocol kernel krnv6 {
             scan time ${toString b.kernelScanTime};
+            ${lib.optionalString (b.kernelPersist or false) "persist;"}
       ${vrfLine "    " b}${kernelTableLine b}
             ipv6 {
                 import none;
@@ -733,6 +735,7 @@ let
 
         protocol kernel krnv4 {
             scan time ${toString b.kernelScanTime};
+            ${lib.optionalString (b.kernelPersist or false) "persist;"}
       ${vrfLine "    " b}${kernelTableLine b}
             ipv4 {
                 import none;
