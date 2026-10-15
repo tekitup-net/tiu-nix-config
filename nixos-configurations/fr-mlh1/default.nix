@@ -178,6 +178,27 @@ in
             Metric = 5;
             Destination = "2a0c:b641:14f:ffff:176:160:190:11/128";
           }
+          # The full table in table 100 outranks the default above for every real
+          # destination, sending host-originated IPv4 into the backbone with a
+          # private source that can never be answered. Table 200 holds the WAN
+          # path alone, selected by source below.
+          {
+            Destination = "10.66.86.0/24";
+            Scope = "link";
+            Table = 200;
+          }
+          {
+            Gateway = "10.66.86.254";
+            Table = 200;
+          }
+        ];
+        # Ahead of the l3mdev rule (1000), so the full table is never consulted.
+        routingPolicyRules = [
+          {
+            From = "10.66.86.17";
+            Table = 200;
+            Priority = 900;
+          }
         ];
         networkConfig.Tunnel = [
           "ip6tnl_de_dus1"
