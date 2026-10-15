@@ -118,7 +118,13 @@ in
         matchConfig.PermanentMACAddress = "bc:24:11:29:c6:a4";
         networkConfig.VRF = "vrf-inet";
         addresses = [
-          { Address = "185.1.155.74/24"; }
+          # Link scope keeps the kernel from picking the IX LAN address, which is not
+          # routed beyond LocIX, as the source of host-originated IPv4 leaked into
+          # the VRF; the BGP sessions bind it explicitly.
+          {
+            Address = "185.1.155.74/24";
+            Scope = "link";
+          }
           { Address = "2a0c:b641:701::a5:20:8674:1/64"; }
         ];
       };
