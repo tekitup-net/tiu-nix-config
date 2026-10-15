@@ -358,10 +358,7 @@ in
       includeLocixFilters = true;
       vrf = "vrf-inet";
       kernelTable = 100;
-      kernelScanTime = 20;
-      # Kept through the scan time change: krt restarts on it and, without
-      # persist, flushes the whole full table from the kernel first.
-      kernelPersist = true;
+      kernelScanTime = 200;
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = true;
       imperativeRtbh.enable = true;
