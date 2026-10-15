@@ -510,6 +510,12 @@ let
       interval = bfd.interval or "300 ms";
       multiplier = bfd.multiplier or 5;
       idleTxInterval = bfd.idleTxInterval or "1 s";
+      # Multihop sessions run between loopbacks over the backbone tunnels, whose
+      # underlay may be far less steady than a directly attached peer.
+      multihop = bfd.multihop or { };
+      multihopInterval = multihop.interval or interval;
+      multihopMultiplier = multihop.multiplier or multiplier;
+      multihopIdleTxInterval = multihop.idleTxInterval or idleTxInterval;
     in
     lib.optionalString (bfd.enable or true) (
       section "BFD"
@@ -523,9 +529,9 @@ let
             };
 
             multihop {
-                interval ${interval};
-                idle tx interval ${idleTxInterval};
-                multiplier ${toString multiplier};
+                interval ${multihopInterval};
+                idle tx interval ${multihopIdleTxInterval};
+                multiplier ${toString multihopMultiplier};
             };
         }
 

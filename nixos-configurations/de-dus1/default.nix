@@ -194,6 +194,13 @@ in
       vrf = "vrf-inet";
       kernelTable = 100;
       kernelScanTime = 200;
+      # The iBGP between dus1 and mlh1 rides a residential line with no other
+      # path to fail over to: a 1.5 s detection only turned brief loss into a
+      # session reset and a full table reinstall on mlh1 (2026-10-15 14:51 UTC).
+      bfd.multihop = {
+        interval = "1 s";
+        multiplier = 10;
+      };
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
       imperativeRtbh.enable = true;
