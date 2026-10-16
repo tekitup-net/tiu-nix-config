@@ -159,11 +159,15 @@ in
         "net.ipv4.tcp_l3mdev_accept" = 1;
         "net.ipv4.udp_l3mdev_accept" = 1;
         "net.ipv4.raw_l3mdev_accept" = 1;
-        # Floods crossing the routers used to fill the default 65536-entry table
+        # Floods and scans crossing the routers used to fill the default 65536-entry table
         # and drop every new flow, with established TCP entries lingering 5 days.
-        "net.netfilter.nf_conntrack_max" = 262144;
+        "net.netfilter.nf_conntrack_max" = 524288;
         "net.netfilter.nf_conntrack_buckets" = 65536;
         "net.netfilter.nf_conntrack_tcp_timeout_established" = 3600;
+        # A scan from four hosts held ~200k unanswered SYNs for the default 120 s
+        # and pushed the table to 88% (2026-10-15 20:00-22:36 UTC). Nothing filters
+        # or translates transit traffic, so an expired entry costs nothing.
+        "net.netfilter.nf_conntrack_tcp_timeout_syn_sent" = 20;
       };
       # systemd-sysctl only sees net.netfilter.* once nf_conntrack is loaded.
       kernelModules = [ "nf_conntrack" ];
