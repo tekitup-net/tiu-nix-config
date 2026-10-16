@@ -30,6 +30,7 @@ in
     interfaces = { };
     firewall = {
       extraUDPPorts = [ 3784 ];
+      notrackTransit = true;
       peerSourceFilters = {
         tekitup = {
           interface = "peer_tekitup";
