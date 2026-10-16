@@ -26,6 +26,8 @@
     firewall = {
       bfdPorts = [ 3784 ];
       enableBabel = false;
+      # Rolled out here first: no VRF and a single upstream session.
+      notrackTransit = true;
     };
     forwarding.manageForeignNextHops = false;
 

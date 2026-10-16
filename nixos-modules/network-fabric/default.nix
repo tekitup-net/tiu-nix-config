@@ -271,6 +271,27 @@ let
   mssClampIngressRules = mssClampRulesFor "iifname";
   mssClampEgressRules = mssClampRulesFor "oifname";
 
+  # Every address networkd assigns on this host, generated networks included,
+  # without its prefix length: tracking 185.1.155.74/24 would track the IX LAN.
+  hostAddresses = lib.unique (
+    lib.concatMap (
+      network:
+      map (address: builtins.head (lib.splitString "/" address)) (
+        (network.address or [ ])
+        ++ lib.filter (address: address != null) (
+          map (entry: entry.Address or null) (network.addresses or [ ])
+        )
+      )
+    ) (lib.attrValues config.systemd.network.networks)
+  );
+  hostAddresses4 = lib.filter (address: !lib.hasInfix ":" address) hostAddresses;
+  hostAddresses6 = lib.filter (
+    address: lib.hasInfix ":" address && !lib.hasPrefix "fe80:" address
+  ) hostAddresses;
+  notrackAcceptRule =
+    family: addresses:
+    lib.optionalString (addresses != [ ]) "    ${family} daddr { ${lib.concatStringsSep ", " addresses} } accept";
+
   peerSourceFilterSetName =
     name: family:
     "peer_source_${lib.replaceStrings [ "-" "." ":" ] [ "_" "_" "_" ] name}_${family}_sources";
@@ -665,6 +686,11 @@ in
         default = { };
         description = "Ingress destination filters that keep IPv4 link-local peering ranges isolated per interface.";
       };
+      notrackTransit = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Skip connection tracking for packets that are not addressed to this host.";
+      };
     };
 
     forwarding = {
@@ -726,6 +752,29 @@ in
           chain prerouting {
             type filter hook prerouting priority filter; policy accept;
           ${peerLinkLocalIsolationRules}
+          }
+        '';
+      };
+      # Nothing filters or translates forwarded traffic, so tracking it only lets
+      # transit floods and scans fill the table the input chain relies on. Local
+      # delivery must stay tracked, and inside a VRF neither fib form finds every
+      # local address on its own: without iif the lookup misses the VRF's local
+      # table, with iif it only matches addresses on the ingress link -- so the
+      # loopbacks, and any address reached through another link, are listed.
+      # Tunnel underlay packets only pass input as established, so they must
+      # never be untracked; they arrive on the link carrying their address.
+      nftables.tables."transit-notrack" = lib.mkIf cfg.firewall.notrackTransit {
+        family = "inet";
+        content = ''
+          chain prerouting {
+            type filter hook prerouting priority raw; policy accept;
+            fib daddr type local accept
+            fib daddr . iif type local accept
+        ${notrackAcceptRule "ip" hostAddresses4}
+        ${notrackAcceptRule "ip6" hostAddresses6}
+            ip6 daddr { fe80::/10, ff00::/8 } accept
+            ip daddr { 224.0.0.0/4, 255.255.255.255 } accept
+            counter notrack
           }
         '';
       };

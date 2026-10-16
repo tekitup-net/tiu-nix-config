@@ -30,7 +30,21 @@ let
       networking.useDHCP = false;
       networking.firewall.enable = false;
       networking.nftables.enable = true;
-      environment.systemPackages = [ pkgs.tcpdump ];
+      # Conntrack only runs once a ruleset matches on it; the hosts' nixos-fw
+      # input chain does, so stand in for it with a rule that never filters.
+      networking.nftables.tables."ct-user" = {
+        family = "inet";
+        content = ''
+          chain input {
+            type filter hook input priority filter; policy accept;
+            ct state established counter
+          }
+        '';
+      };
+      environment.systemPackages = [
+        pkgs.tcpdump
+        pkgs.conntrack-tools
+      ];
       boot.kernel.sysctl = {
         "net.ipv4.conf.all.rp_filter" = 0;
         "net.ipv4.tcp_l3mdev_accept" = 1;
@@ -121,6 +135,7 @@ let
         firewall = {
           enableBfd = false;
           enableBabel = false;
+          notrackTransit = true;
           peerSourceFilters.testpeer = {
             interface = "peer_test";
             ipv4Sources = [ "192.168.42.0/24" ];
@@ -292,5 +307,36 @@ pkgs.testers.runNixOSTest {
     right.succeed("ip address add 198.51.100.9/32 dev peer_test")
     right.fail("ip vrf exec vrf-inet ping -c2 -W2 -I 198.51.100.9 192.168.42.1")
     right.fail("ip vrf exec vrf-inet ping -c2 -W2 -I 192.168.42.2 169.254.43.1")
+
+    # Transit is untracked while everything addressed to the router stays tracked.
+    def tracked(machine, family, needle):
+        return needle in machine.succeed(f"conntrack -L -f {family} 2>/dev/null")
+
+    right.succeed("conntrack -F")
+    # The loopback sits on dummy, not on the ingress link: only the address list
+    # catches it, which is where a plain `fib daddr . iif` check failed.
+    left.succeed("ip vrf exec vrf-inet ping -4 -c2 -W2 -I 10.0.0.1 10.0.0.2")
+    left.succeed("ip vrf exec vrf-inet ping -6 -c2 -W2 -I fd00::1 fd00::2")
+    assert tracked(right, "ipv4", "dst=10.0.0.2"), "loopback IPv4 untracked"
+    assert tracked(right, "ipv6", "dst=fd00::2"), "loopback IPv6 untracked"
+    # An address of another link, reached through the tunnel.
+    left.succeed("ip -4 route add 192.168.42.2/32 via 10.100.0.2 dev gre_peer table 100")
+    left.succeed("ip vrf exec vrf-inet ping -4 -c2 -W2 -I 10.0.0.1 192.168.42.2")
+    assert tracked(right, "ipv4", "dst=192.168.42.2"), "other-link address untracked"
+    # The underlay of both tunnel layers: input only passes it as established.
+    assert tracked(right, "ipv4", "dst=169.254.100.2"), "GRE underlay untracked"
+    assert tracked(right, "ipv6", "dst=fd00:1::2"), "ip6tnl underlay untracked"
+
+    # Unanswered on purpose: these bounce between the routers until the hop limit
+    # runs out, so each side forwards them a few times.
+    right.succeed("ip -4 route add 203.0.113.9/32 via 10.100.0.1 dev gre_peer table 100")
+    right.succeed("ip -6 route add 2001:db8:9::9/128 via fd00:100::1 dev gre_peer table 100")
+    left.succeed("ip -4 route add 203.0.113.9/32 via 10.100.0.2 dev gre_peer table 100")
+    left.succeed("ip -6 route add 2001:db8:9::9/128 via fd00:100::2 dev gre_peer table 100")
+    left.execute("ip vrf exec vrf-inet ping -4 -c2 -W1 -t 4 -I 10.0.0.1 203.0.113.9")
+    left.execute("ip vrf exec vrf-inet ping -6 -c2 -W1 -t 4 -I fd00::1 2001:db8:9::9")
+    assert not tracked(right, "ipv4", "203.0.113.9"), "IPv4 transit tracked"
+    assert not tracked(right, "ipv6", "2001:db8:9::9"), "IPv6 transit tracked"
+    assert "packets 0 " not in right.succeed("nft list table inet transit-notrack")
   '';
 }
