@@ -32,6 +32,7 @@ in
 
   tiu.networkFabric = {
     enable = true;
+    firewall.notrackTransit = true;
     interfaces = {
       # ens18: port to an IXP that is not turned up on our side yet.
       ens18.useDHCP = false;
