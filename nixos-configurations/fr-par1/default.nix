@@ -25,6 +25,7 @@ in
 
   tiu.networkFabric = {
     enable = true;
+    firewall.notrackTransit = true;
     interfaces = {
       ens18.useDHCP = false;
     };
@@ -167,6 +168,12 @@ in
       vrf = "vrf-inet";
       kernelTable = 100;
       kernelScanTime = 200;
+      # Matches dus1 and mlh1: both multihop timers must agree, and the session
+      # to mlh1 rides the same residential line that made 1.5 s too tight.
+      bfd.multihop = {
+        interval = "1 s";
+        multiplier = 10;
+      };
       staticRouteAction = "unreachable";
       defaultBlackholeRoutes = false;
       imperativeRtbh.enable = true;
