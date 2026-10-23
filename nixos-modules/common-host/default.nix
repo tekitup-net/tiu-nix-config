@@ -168,6 +168,9 @@ in
         # and pushed the table to 88% (2026-10-15 20:00-22:36 UTC). Nothing filters
         # or translates transit traffic, so an expired entry costs nothing.
         "net.netfilter.nf_conntrack_tcp_timeout_syn_sent" = 20;
+        # The hosts share storage with nightly backups of other VMs; reading pages
+        # back from swap on that saturated disk stalled mlh1 (2026-10-22/23).
+        "vm.swappiness" = 10;
       };
       # systemd-sysctl only sees net.netfilter.* once nf_conntrack is loaded.
       kernelModules = [ "nf_conntrack" ];
