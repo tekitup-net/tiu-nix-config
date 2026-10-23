@@ -3,7 +3,7 @@ keys:
   - &vmbr0 303208D04F9C177379481E2A41DB50B44C725B15
   - &de_dus1 age1vefw8fuhuknwhwn5qwdnhtp3umem2tk8k993ulx6t90mmk0v0gxshwmh70
   - &fr_mlh1 age16elh2eluq5ysfgcfwun8c9xe9r5tj9kj5d8vzspgwzsc3d26cvfqjynmg9
-  - &fr_par1 age1qs0u5s38r333tqlq0mn4ntqpkk9pp6x4js8g4f2psx7fja7t05vslugzc8
+  - &fr_par1 age1czjft4vl0q2c5tlrh3u7tp050v4j34dkx2gjyt2y07fdm8k95uyq6nxp0t
   - &router_fr_mlh1 age15fg63mhaxh9wkhd48jxkhymhus3lly0wy7vl3q38cgwzeqgweclskmfmlz
 creation_rules:
   - path_regex: secrets/[^/]+\.(yaml|json|env|ini)$
