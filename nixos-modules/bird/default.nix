@@ -95,6 +95,7 @@ let
     in
     ''
         protocol bgp ${peer.protocolName} {
+            ${lib.optionalString (peer.disabled or false) "disabled;"}
             local ${peer.local} as MY_AS;
             neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
 
