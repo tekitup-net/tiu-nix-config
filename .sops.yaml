@@ -1,6 +1,6 @@
 keys:
-  - &alarsan68 age15lsjexvhyn3apxa6909sxehxlwuq48ny8cwg9h0axm2cxjs6g5js58485v
-  - &vmbr0 age1c9d6hex8f8sg6jy7a59yjm70xnurgc5s8d6q9fd0k52suu9z4deqwqvgnu
+  - &alarsan68 0DBAB70A61147E927A3C10DFAE1DE6BF07552274
+  - &vmbr0 303208D04F9C177379481E2A41DB50B44C725B15
   - &de_dus1 age1vefw8fuhuknwhwn5qwdnhtp3umem2tk8k993ulx6t90mmk0v0gxshwmh70
   - &fr_mlh1 age16elh2eluq5ysfgcfwun8c9xe9r5tj9kj5d8vzspgwzsc3d26cvfqjynmg9
   - &fr_par1 age1qs0u5s38r333tqlq0mn4ntqpkk9pp6x4js8g4f2psx7fja7t05vslugzc8
@@ -12,29 +12,34 @@ creation_rules:
       - *de_dus1
       - *fr_mlh1
       - *fr_par1
+      pgp:
       - *alarsan68
       - *vmbr0
   - path_regex: secrets/de-dus1/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *de_dus1
+      pgp:
       - *alarsan68
       - *vmbr0
   - path_regex: secrets/fr-mlh1/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *fr_mlh1
+      pgp:
       - *alarsan68
       - *vmbr0
   - path_regex: secrets/fr-par1/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *fr_par1
+      pgp:
       - *alarsan68
       - *vmbr0
   - path_regex: secrets/router-fr-mlh1/[^/]+\.(yaml|json|env|ini)$
     key_groups:
     - age:
       - *router_fr_mlh1
+      pgp:
       - *alarsan68
       - *vmbr0
