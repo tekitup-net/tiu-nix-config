@@ -163,7 +163,9 @@ in
       };
 
       "de-dus1" = {
-        physicalMtuBytes = 1500;
+        # Webconex only takes 1400-byte packets in from Servperso (tracepath from
+        # dus1, 2026-10-26); full-size fragments vanished and stalled iBGP.
+        physicalMtuBytes = 1400;
         maximumOuterPacketCount = 2;
         encapsulationOverheadBytes = 64;
         interfaceName = "gre_de_dus1";
