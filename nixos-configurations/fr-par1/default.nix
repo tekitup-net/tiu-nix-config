@@ -191,6 +191,21 @@ in
 
   tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-par1 // { enable = true; };
 
+  # 2 GiB holds two full tables with ~500 MiB to spare, but a comin evaluation
+  # alone took ~560 MiB (MemAvailable fell to 46 MiB on 2026-10-26). Cap the
+  # deploy path and make it, never BIRD, the OOM killer's choice: a failed
+  # deploy is retried, a killed BIRD drops every session.
+  systemd.services.bird.serviceConfig.OOMScoreAdjust = -900;
+  systemd.services.comin.serviceConfig = {
+    MemoryHigh = "600M";
+    MemoryMax = "800M";
+    OOMScoreAdjust = 500;
+  };
+  systemd.services.nix-daemon.serviceConfig = {
+    MemoryHigh = "600M";
+    MemoryMax = "800M";
+  };
+
   tiu.bird = {
     enable = true;
     profile = "backbone";
