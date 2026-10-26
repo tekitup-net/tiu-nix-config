@@ -218,8 +218,6 @@ in
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
-          # fr-par1 is offline; keeps BFD from retrying ::3 several times a second.
-          disabled = true;
         }
       ];
       externalPeers = [
