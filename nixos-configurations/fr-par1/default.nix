@@ -97,6 +97,40 @@ in
           Metric = 5;
           Destination = "2a0c:b640:10::203/128";
         }
+        # Once iBGP is up, routes from dus1 and mlh1 in table 100 outrank the
+        # default above, sending replies sourced from the Webconex addresses into
+        # the backbone where they would be dropped as spoofed. Table 200 holds the
+        # Webconex path alone, selected by source below, as on mlh1.
+        {
+          Destination = "94.176.160.184/29";
+          Scope = "link";
+          Table = 200;
+        }
+        {
+          Gateway = "94.176.160.190";
+          Table = 200;
+        }
+        {
+          Destination = "2a0c:b641:14f:ffff:176:160:190:0/122";
+          Table = 200;
+        }
+        {
+          Gateway = "2a0c:b641:14f:ffff:176:160:190:3";
+          Table = 200;
+        }
+      ];
+      # Ahead of the l3mdev rule (1000), so the full table is never consulted.
+      routingPolicyRules = [
+        {
+          From = "94.176.160.189";
+          Table = 200;
+          Priority = 900;
+        }
+        {
+          From = "2a0c:b641:14f:ffff:176:160:190:11";
+          Table = 200;
+          Priority = 900;
+        }
       ];
       networkConfig.Tunnel = [
         "ip6tnl_fr_mlh1"
