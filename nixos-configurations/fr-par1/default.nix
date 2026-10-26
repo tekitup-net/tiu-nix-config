@@ -231,10 +231,10 @@ in
       externalPeers = [
         {
           protocolName = "BGP_Webconex_V4";
-          # Kept down until the backbone to dus1 and mlh1 is up: the prefixes are
-          # originated statically as unreachable, so traffic drawn in before
-          # iBGP converges would be dropped here.
-          disabled = true;
+          # Backup to Servperso while Webconex is new: a longer path keeps
+          # inbound on dus1, a lower LOCAL_PREF keeps outbound there too.
+          exportPrepend = 2;
+          importLocalPref = 50;
           local = "94.176.160.189";
           neighbor = "94.176.160.190";
           external = true;
@@ -244,7 +244,8 @@ in
         }
         {
           protocolName = "BGP_Webconex_V6";
-          disabled = true;
+          exportPrepend = 2;
+          importLocalPref = 50;
           local = "2a0c:b641:14f:ffff:176:160:190:11";
           neighbor = "2a0c:b641:14f:ffff:176:160:190:3";
           external = true;

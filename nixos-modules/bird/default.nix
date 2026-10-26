@@ -41,6 +41,88 @@ let
     if defined(bgp_path) then bgp_path.delete(PRIVATE_ASNS);
   '';
 
+  # An export filter towards transit is identified by whether it also carries
+  # RTBH routes, whether it scrubs private ASNs, and how many times it prepends
+  # MY_AS (to make a session a backup for inbound traffic).
+  upstreamExportVariant = peer: {
+    rtbh = (peer.rtbhExport or { }).enable or false;
+    scrub = scrubPrivateAsPath peer;
+    prepend = peer.exportPrepend or 0;
+  };
+
+  upstreamExportFilterName =
+    {
+      rtbh,
+      scrub,
+      prepend,
+    }:
+    "filter_to_upstream"
+    + lib.optionalString rtbh "_with_rtbh"
+    + scrubPrivateAsPathFilterSuffix scrub
+    + lib.optionalString (prepend > 0) "_prepend_${toString prepend}";
+
+  # The four unprepended filters always exist; prepended ones only when a peer
+  # asks for them.
+  upstreamExportVariants =
+    b:
+    lib.unique (
+      lib.cartesianProduct {
+        rtbh = [
+          false
+          true
+        ];
+        scrub = [
+          false
+          true
+        ];
+        prepend = [ 0 ];
+      }
+      ++ map upstreamExportVariant (
+        lib.filter (peer: !(peer ? exportLine) && (peer.exportPrepend or 0) > 0) b.externalPeers
+      )
+    );
+
+  # Announce own static prefixes and tagged customer IPv6 prefixes up to /48 upstream
+  upstreamExportFilter =
+    variant@{
+      rtbh,
+      scrub,
+      prepend,
+    }:
+    let
+      beforeAccept =
+        lib.optionalString scrub scrubPrivateAsPathLine
+        + lib.concatStrings (lib.replicate prepend "bgp_path.prepend(MY_AS);\n");
+    in
+    ''
+      filter ${upstreamExportFilterName variant} {
+    ''
+    + (
+      if rtbh then
+        ''
+          if is_rtbh_allowed_net() then {
+              bgp_large_community.add(RTBH_LC);
+          ${beforeAccept}    accept;
+          }
+        ''
+      else
+        ''
+          if is_rtbh_allowed_net() then reject;
+        ''
+    )
+    + ''
+        if !is_valid_network() then reject;
+        if (is_my_net() && source ~ [RTS_STATIC]) then {
+        ${beforeAccept}    accept;
+        }
+        if is_upstream_ipv6_bgp_net() then {
+        ${beforeAccept}    accept;
+        }
+        reject;
+      }
+
+    '';
+
   commonBgpOptions =
     peer:
     let
@@ -66,15 +148,7 @@ let
       nextHopSelf = if (peer ? nextHopSelf) then "next hop self ${peer.nextHopSelf};" else "";
       importLine = peer.importLine or (upstreamImportLine family);
       exportLine =
-        peer.exportLine or (
-          let
-            scrubSuffix = scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer);
-          in
-          if ((peer.rtbhExport or { }).enable or false) then
-            "export filter filter_to_upstream_with_rtbh${scrubSuffix};"
-          else
-            "export filter filter_to_upstream${scrubSuffix};"
-        );
+        peer.exportLine or "export filter ${upstreamExportFilterName (upstreamExportVariant peer)};";
       keepFiltered = importLine != "import none;";
       preference = peer.preference or (if keepFiltered then defaultPreference else null);
     in
@@ -98,6 +172,11 @@ let
             ${lib.optionalString (peer.disabled or false) "disabled;"}
             local ${peer.local} as MY_AS;
             neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
+            ${
+              # LOCAL_PREF given to routes learned here, carried to the other
+              # routers over iBGP; below 100 makes the session a backup outbound.
+              lib.optionalString (peer ? importLocalPref) "default bgp_local_pref ${toString peer.importLocalPref};"
+            }
 
       ${commonBgpOptions peer}
       ${simpleFamilyBlock defaultPreference peer}}
@@ -833,66 +912,7 @@ let
     ''
     + section "Filters"
     + ''
-            # Announce own static prefixes and tagged customer IPv6 prefixes up to /48 upstream
-            filter filter_to_upstream {
-                if is_rtbh_allowed_net() then reject;
-                if !is_valid_network() then reject;
-                if (is_my_net() && source ~ [RTS_STATIC]) then {
-                    accept;
-                }
-                if is_upstream_ipv6_bgp_net() then {
-                    accept;
-                }
-                reject;
-            }
-
-            filter filter_to_upstream_scrub_private_asn {
-                if is_rtbh_allowed_net() then reject;
-                if !is_valid_network() then reject;
-                if (is_my_net() && source ~ [RTS_STATIC]) then {
-      ${scrubPrivateAsPathLine}
-                    accept;
-                }
-                if is_upstream_ipv6_bgp_net() then {
-      ${scrubPrivateAsPathLine}
-                    accept;
-                }
-                reject;
-            }
-
-            filter filter_to_upstream_with_rtbh {
-                if is_rtbh_allowed_net() then {
-                    bgp_large_community.add(RTBH_LC);
-                    accept;
-                }
-                if !is_valid_network() then reject;
-                if (is_my_net() && source ~ [RTS_STATIC]) then {
-                    accept;
-                }
-                if is_upstream_ipv6_bgp_net() then {
-                    accept;
-                }
-                reject;
-            }
-
-            filter filter_to_upstream_with_rtbh_scrub_private_asn {
-                if is_rtbh_allowed_net() then {
-                    bgp_large_community.add(RTBH_LC);
-      ${scrubPrivateAsPathLine}
-                    accept;
-                }
-                if !is_valid_network() then reject;
-                if (is_my_net() && source ~ [RTS_STATIC]) then {
-      ${scrubPrivateAsPathLine}
-                    accept;
-                }
-                if is_upstream_ipv6_bgp_net() then {
-      ${scrubPrivateAsPathLine}
-                    accept;
-                }
-                reject;
-            }
-
+      ${lib.concatMapStrings upstreamExportFilter (upstreamExportVariants b)}
             # Never install defaults learned from transit/private upstream sessions.
             filter filter_from_upstream_ipv4 {
                 if net = 0.0.0.0/0 then reject;
