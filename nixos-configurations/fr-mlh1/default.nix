@@ -383,6 +383,10 @@ in
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
+          # Send outbound through Paris: the path from dus1 lost about 30% of
+          # packets in phases (2026-11-01) without tripping BFD, while par1 stayed
+          # clean. Falls back to dus1 when this session goes down.
+          preference = 90;
         }
       ];
       externalPeers = [ ];
