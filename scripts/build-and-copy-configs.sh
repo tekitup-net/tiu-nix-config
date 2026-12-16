@@ -54,7 +54,6 @@ for i in "${!hosts[@]}"; do
   echo "Copying ${host} (${result_link}) to ${ip}"
   nix copy -L \
     --no-check-sigs \
-    \
     --to "ssh-ng://${ip}" \
-    "$result_link" # --substitute-on-destination \
+    "$result_link"
 done

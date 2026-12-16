@@ -22,17 +22,7 @@
       '';
     };
 
-    resolved = {
-      enable = false;
-      # extraConfig = ''
-      #   MulticastDNS=off
-      # '';
-    };
+    resolved.enable = false;
   };
   networking.nameservers = [ "127.0.0.1" ];
-
-  systemd.services.systemd-resolved = {
-    after = [ "bind.service" ];
-    wants = [ "bind.service" ];
-  };
 }

@@ -145,7 +145,6 @@
     profile = "customer-router";
     customerRouter = {
       routerId = "191.96.88.64";
-      threads = 4;
       myAs = 4284758580;
       upstreamAs = 208674;
       myIPv4 = "191.96.88.64";

@@ -211,7 +211,6 @@ in
     profile = "backbone";
     backbone = {
       routerId = "191.96.88.3";
-      threads = 2;
       myAs = 208674;
       myIPv6 = "2a0c:b641:890:ffff::3";
       myIPv4 = "191.96.88.3";
@@ -283,7 +282,6 @@ in
           multihop = true;
           addPathsTx = true;
           importLine = "import none;";
-          exportLine = "export filter filter_to_route_collector;";
         }
         {
           protocolName = "HE_route_collector_V4";
@@ -295,7 +293,6 @@ in
           multihop = true;
           addPathsTx = true;
           importLine = "import none;";
-          exportLine = "export filter filter_to_route_collector;";
         }
       ];
       locix = {

@@ -35,81 +35,38 @@ let
   upstreamImportLine = family: "import filter filter_from_upstream_${family};";
   externalBgpPreference = 150;
   iBgpPreference = 80;
-  scrubPrivateAsPath = peer: peer.scrubPrivateAsPath or true;
-  scrubPrivateAsPathFilterSuffix = enabled: lib.optionalString enabled "_scrub_private_asn";
   scrubPrivateAsPathLine = ''
     if defined(bgp_path) then bgp_path.delete(PRIVATE_ASNS);
   '';
 
-  # An export filter towards transit is identified by whether it also carries
-  # RTBH routes, whether it scrubs private ASNs, and how many times it prepends
+  # Export filters towards transit only differ in how many times they prepend
   # MY_AS (to make a session a backup for inbound traffic).
-  upstreamExportVariant = peer: {
-    rtbh = (peer.rtbhExport or { }).enable or false;
-    scrub = scrubPrivateAsPath peer;
-    prepend = peer.exportPrepend or 0;
-  };
-
   upstreamExportFilterName =
-    {
-      rtbh,
-      scrub,
-      prepend,
-    }:
-    "filter_to_upstream"
-    + lib.optionalString rtbh "_with_rtbh"
-    + scrubPrivateAsPathFilterSuffix scrub
+    prepend:
+    "filter_to_upstream_scrub_private_asn"
     + lib.optionalString (prepend > 0) "_prepend_${toString prepend}";
 
-  # The four unprepended filters always exist; prepended ones only when a peer
-  # asks for them.
-  upstreamExportVariants =
+  # The unprepended filter always exists; prepended ones only when a peer asks.
+  upstreamExportPrepends =
     b:
     lib.unique (
-      lib.cartesianProduct {
-        rtbh = [
-          false
-          true
-        ];
-        scrub = [
-          false
-          true
-        ];
-        prepend = [ 0 ];
-      }
-      ++ map upstreamExportVariant (
-        lib.filter (peer: !(peer ? exportLine) && (peer.exportPrepend or 0) > 0) b.externalPeers
-      )
+      [ 0 ]
+      ++ map (peer: peer.exportPrepend or 0) (lib.filter (peer: !(peer ? exportLine)) b.externalPeers)
     );
 
   # Announce own static prefixes and tagged customer IPv6 prefixes up to /48 upstream
   upstreamExportFilter =
-    variant@{
-      rtbh,
-      scrub,
-      prepend,
-    }:
+    prepend:
     let
       beforeAccept =
-        lib.optionalString scrub scrubPrivateAsPathLine
-        + lib.concatStrings (lib.replicate prepend "bgp_path.prepend(MY_AS);\n");
+        scrubPrivateAsPathLine + lib.concatStrings (lib.replicate prepend "bgp_path.prepend(MY_AS);\n");
     in
     ''
-      filter ${upstreamExportFilterName variant} {
+      filter ${upstreamExportFilterName prepend} {
     ''
-    + (
-      if rtbh then
-        ''
-          if is_rtbh_allowed_net() then {
-              bgp_large_community.add(RTBH_LC);
-          ${beforeAccept}    accept;
-          }
-        ''
-      else
-        ''
-          if is_rtbh_allowed_net() then reject;
-        ''
-    )
+    + ''
+      if is_rtbh_allowed_net() then reject;
+    ''
     + ''
         if !is_valid_network() then reject;
         if (is_my_net() && source ~ [RTS_STATIC]) then {
@@ -126,7 +83,6 @@ let
   commonBgpOptions =
     peer:
     let
-      gracefulRestart = peer.gracefulRestart or false;
       multihop = peer.multihop or false;
     in
     vrfLine "    " peer
@@ -136,7 +92,6 @@ let
       passive off;
       enable extended messages on;
     ''
-    + optionalProtocolLine gracefulRestart "graceful restart on;"
     + optionalProtocolLine multihop "multihop;"
     + optionalProtocolLine (!multihop) "direct;";
 
@@ -148,7 +103,7 @@ let
       nextHopSelf = if (peer ? nextHopSelf) then "next hop self ${peer.nextHopSelf};" else "";
       importLine = peer.importLine or (upstreamImportLine family);
       exportLine =
-        peer.exportLine or "export filter ${upstreamExportFilterName (upstreamExportVariant peer)};";
+        peer.exportLine or "export filter ${upstreamExportFilterName (peer.exportPrepend or 0)};";
       keepFiltered = importLine != "import none;";
       preference = peer.preference or (if keepFiltered then defaultPreference else null);
     in
@@ -169,12 +124,12 @@ let
     in
     ''
         protocol bgp ${peer.protocolName} {
-            ${lib.optionalString (peer.disabled or false) "disabled;"}
             local ${peer.local} as MY_AS;
             neighbor ${peer.neighbor} ${lib.optionalString external "external "}as ${toString peer.remoteAs};
             ${
               # LOCAL_PREF given to routes learned here, carried to the other
-              # routers over iBGP; below 100 makes the session a backup outbound.
+              # routers over iBGP. It only breaks ties: BIRD compares protocol
+              # preference first, so a backup session also needs a lower preference.
               lib.optionalString (peer ? importLocalPref) "default bgp_local_pref ${toString peer.importLocalPref};"
             }
 
@@ -184,18 +139,9 @@ let
 
   routeCollectorPeerBlock =
     defaultPreference: peer:
-    let
-      hasExportLine = peer ? exportLine;
-      defaultLikeExportLine =
-        hasExportLine && peer.exportLine == "export filter filter_to_route_collector;";
-      scrubSuffix = scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer);
-      normalizedPeer =
-        peer
-        // lib.optionalAttrs (!hasExportLine || defaultLikeExportLine) {
-          exportLine = "export filter filter_to_route_collector${scrubSuffix};";
-        };
-    in
-    externalPeerBlock defaultPreference normalizedPeer;
+    externalPeerBlock defaultPreference (
+      { exportLine = "export filter filter_to_route_collector_scrub_private_asn;"; } // peer
+    );
 
   iBgpPeerBlock =
     defaultPreference: peer:
@@ -209,7 +155,6 @@ let
     in
     ''
       protocol bgp ${peer.protocolName} {
-          ${lib.optionalString (peer.disabled or false) "disabled;"}
           local MY_IPV6 as MY_AS;
           neighbor ${peer.neighbor} as MY_AS;
       ${vrfLine "    " peer}    enable extended messages on;
@@ -329,27 +274,6 @@ let
         # - Export BGP-learned customer prefixes up to /48
         # - Export accepted RTBH blackholes
         # - Preserve all LocIX communities
-        filter locix_v6_export {
-            # Blackhole announcements
-            if is_rtbh_allowed_net() then {
-                bgp_community.delete([ RTBH_COMMUNITY ]);
-                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-                bgp_large_community.add(LOCIX_BH);
-                accept;
-            }
-            if !is_valid_network() then reject;
-
-            # Normal announcements
-            if source = RTS_STATIC && net ~ MY_IPV6_NETSET then {
-                accept;
-            }
-            if is_upstream_ipv6_bgp_net() then {
-                accept;
-            }
-
-            reject;
-        }
-
         filter locix_v6_export_scrub_private_asn {
             # Blackhole announcements
             if is_rtbh_allowed_net() then {
@@ -393,26 +317,6 @@ let
 
         # LocIX IPv4 EXPORT filter
         # - Preserve all LocIX communities
-        filter locix_v4_export {
-            # Blackhole announcements
-            if is_rtbh_allowed_net() then {
-                bgp_community.delete([ RTBH_COMMUNITY ]);
-                bgp_large_community.delete([ RTBH_LC, CUSTOMER_ROUTE_LC ]);
-                bgp_large_community.add(LOCIX_BH);
-                accept;
-            }
-            if !is_valid_network() then reject;
-
-            if source = RTS_STATIC && net ~ MY_IPV4_NETSET then {
-                accept;
-            }
-            if source = RTS_BGP && bgp_large_community ~ [ CUSTOMER_ROUTE_LC ] && net ~ MY_IPV4_NETSET then {
-                accept;
-            }
-
-            reject;
-        }
-
         filter locix_v4_export_scrub_private_asn {
             # Blackhole announcements
             if is_rtbh_allowed_net() then {
@@ -438,12 +342,12 @@ let
   '';
 
   locixTemplate =
-    family: scrub: locix:
+    family: locix:
     let
       local = if family == "ipv4" then locix.localIPv4 else locix.localIPv6;
       filterPrefix = if family == "ipv4" then "v4" else "v6";
       preference = locix.preference or externalBgpPreference;
-      scrubSuffix = scrubPrivateAsPathFilterSuffix scrub;
+      scrubSuffix = "_scrub_private_asn";
     in
     ''
       template bgp locix_rs_${filterPrefix}${scrubSuffix} {
@@ -469,11 +373,7 @@ let
   locixPeerBlock =
     family: peer:
     let
-      template =
-        if family == "ipv4" then
-          "locix_rs_v4${scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer)}"
-        else
-          "locix_rs_v6${scrubPrivateAsPathFilterSuffix (scrubPrivateAsPath peer)}";
+      template = if family == "ipv4" then "locix_rs_v4_scrub_private_asn" else "locix_rs_v6_scrub_private_asn";
     in
     ''
       protocol bgp ${peer.protocolName} from ${template} {
@@ -589,190 +489,98 @@ let
     define CUSTOMER_ROUTE_LC = (MY_AS, 100, 1);
   '';
 
-  backboneImperativeRtbhProtocols =
-    b:
+  # Blackholes added by hand to the kernel table are learned and announced as
+  # RTBH: host routes only, inside the given netsets.
+  imperativeRtbhProtocols =
+    {
+      netsetV4,
+      netsetV6,
+      extraMatch ? "",
+    }:
+    r:
     let
-      imperativeRtbh = b.imperativeRtbh or { };
+      imperativeRtbh = r.imperativeRtbh or { };
       table = toString (imperativeRtbh.table or 666);
       scanTime = toString (imperativeRtbh.scanTime or 10);
+      kernelProtocol = v: netset: hostLen: ''
+
+        protocol kernel rtbhv${v} {
+            scan time ${scanTime};
+            learn;
+            kernel table ${table};
+
+            ipv${v} {
+                table rtbh${v};
+                import filter {
+                    if dest != RTD_BLACKHOLE then reject;
+                    if net ~ ${netset} && net.len = ${hostLen}${extraMatch} then {
+                        bgp_large_community.add(RTBH_LC);
+                        accept;
+                    }
+                    reject;
+                };
+                export none;
+            };
+            netlink rx buffer 67108864;
+        }
+      '';
+      pipe = v: ''
+
+        protocol pipe rtbh_pipe_v${v} {
+            table rtbh${v};
+            peer table master${v};
+            export all;
+            import none;
+        }
+      '';
     in
-    lib.optionalString (imperativeRtbh.enable or false) ''
+    lib.optionalString (imperativeRtbh.enable or false) (
+      kernelProtocol "4" netsetV4 "32" + kernelProtocol "6" netsetV6 "128" + pipe "4" + pipe "6"
+    );
 
-      protocol kernel rtbhv4 {
-          scan time ${scanTime};
-          learn;
-          kernel table ${table};
+  bfdTimers =
+    t:
+    "        interval ${t.interval};\n"
+    + "        idle tx interval ${t.idleTxInterval};\n"
+    + "        multiplier ${toString t.multiplier};\n";
 
-          ipv4 {
-              table rtbh4;
-              import filter {
-                  if dest != RTD_BLACKHOLE then reject;
-                  if net ~ MY_IPV4_NETSET && net.len = 32 && !is_my_backbone_net() then {
-                      bgp_large_community.add(RTBH_LC);
-                      accept;
-                  }
-                  reject;
-              };
-              export none;
-          };
-          netlink rx buffer 67108864;
-      }
+  # One BFD protocol for the sessions on `interface`, plus multihop timers when
+  # given. r.bfd overrides the default timers.
+  bfdProtocol =
+    r: interface: multihop:
+    section "BFD"
+    + "protocol bfd {\n"
+    + vrfLine "    " r
+    + "    interface \"${interface}\" {\n"
+    + bfdTimers (bfdTimersOf r)
+    + "    };\n"
+    + lib.optionalString (multihop != null) (
+      "\n    multihop {\n" + bfdTimers multihop + "    };\n"
+    )
+    + "}\n\n";
 
-      protocol kernel rtbhv6 {
-          scan time ${scanTime};
-          learn;
-          kernel table ${table};
-
-          ipv6 {
-              table rtbh6;
-              import filter {
-                  if dest != RTD_BLACKHOLE then reject;
-                  if net ~ MY_IPV6_NETSET && net.len = 128 && !is_my_backbone_net() then {
-                      bgp_large_community.add(RTBH_LC);
-                      accept;
-                  }
-                  reject;
-              };
-              export none;
-          };
-          netlink rx buffer 67108864;
-      }
-
-      protocol pipe rtbh_pipe_v4 {
-          table rtbh4;
-          peer table master4;
-          export all;
-          import none;
-      }
-
-      protocol pipe rtbh_pipe_v6 {
-          table rtbh6;
-          peer table master6;
-          export all;
-          import none;
-      }
-    '';
-
-  backboneBfdProtocol =
-    b:
+  bfdTimersOf =
+    r:
     let
-      bfd = b.bfd or { };
+      bfd = r.bfd or { };
+    in
+    {
       interval = bfd.interval or "300 ms";
       multiplier = bfd.multiplier or 5;
       idleTxInterval = bfd.idleTxInterval or "1 s";
-      # Multihop sessions run between loopbacks over the backbone tunnels, whose
-      # underlay may be far less steady than a directly attached peer.
-      multihop = bfd.multihop or { };
-      multihopInterval = multihop.interval or interval;
-      multihopMultiplier = multihop.multiplier or multiplier;
-      multihopIdleTxInterval = multihop.idleTxInterval or idleTxInterval;
-    in
-    lib.optionalString (bfd.enable or true) (
-      section "BFD"
-      + "protocol bfd {\n"
-      + vrfLine "    " b
-      + ''
-            interface "*" {
-                interval ${interval};
-                idle tx interval ${idleTxInterval};
-                multiplier ${toString multiplier};
-            };
+    };
 
-            multihop {
-                interval ${multihopInterval};
-                idle tx interval ${multihopIdleTxInterval};
-                multiplier ${toString multihopMultiplier};
-            };
-        }
-
-      ''
+  # Multihop sessions run between loopbacks over the backbone tunnels, whose
+  # underlay may be far less steady than a directly attached peer.
+  backboneBfdProtocol =
+    b:
+    lib.optionalString ((b.bfd or { }).enable or true) (
+      bfdProtocol b "*" (bfdTimersOf b // ((b.bfd or { }).multihop or { }))
     );
 
   customerBfdProtocol =
     c:
-    let
-      bfd = c.bfd or { };
-      interval = bfd.interval or "300 ms";
-      multiplier = bfd.multiplier or 5;
-      idleTxInterval = bfd.idleTxInterval or "1 s";
-    in
-    lib.optionalString (bfd.enable or false) (
-      section "BFD"
-      + ''
-        protocol bfd {
-            interface "${bfd.interface}" {
-                interval ${interval};
-                idle tx interval ${idleTxInterval};
-                multiplier ${toString multiplier};
-            };
-        }
-
-      ''
-    );
-
-  customerImperativeRtbhProtocols =
-    c:
-    let
-      imperativeRtbh = c.imperativeRtbh or { };
-      table = toString (imperativeRtbh.table or 666);
-      scanTime = toString (imperativeRtbh.scanTime or 10);
-    in
-    lib.optionalString (imperativeRtbh.enable or false) ''
-
-      protocol kernel rtbhv4 {
-          scan time ${scanTime};
-          learn;
-          kernel table ${table};
-
-          ipv4 {
-              table rtbh4;
-              import filter {
-                  if dest != RTD_BLACKHOLE then reject;
-                  if net ~ MY_IPV4_NETS && net.len = 32 then {
-                      bgp_large_community.add(RTBH_LC);
-                      accept;
-                  }
-                  reject;
-              };
-              export none;
-          };
-          netlink rx buffer 67108864;
-      }
-
-      protocol kernel rtbhv6 {
-          scan time ${scanTime};
-          learn;
-          kernel table ${table};
-
-          ipv6 {
-              table rtbh6;
-              import filter {
-                  if dest != RTD_BLACKHOLE then reject;
-                  if net ~ MY_IPV6_NETS && net.len = 128 then {
-                      bgp_large_community.add(RTBH_LC);
-                      accept;
-                  }
-                  reject;
-              };
-              export none;
-          };
-          netlink rx buffer 67108864;
-      }
-
-      protocol pipe rtbh_pipe_v4 {
-          table rtbh4;
-          peer table master4;
-          export all;
-          import none;
-      }
-
-      protocol pipe rtbh_pipe_v6 {
-          table rtbh6;
-          peer table master6;
-          export all;
-          import none;
-      }
-    '';
+    lib.optionalString ((c.bfd or { }).enable or false) (bfdProtocol c c.bfd.interface null);
 
   backboneConfig =
     b:
@@ -782,11 +590,6 @@ let
       timeformat protocol iso long;
 
       router id ${b.routerId};
-
-      # thread group worker {
-      #   threads ${toString b.threads};
-      #   default on;
-      # };
 
     ''
     + rtbhTableDefines (b.imperativeRtbh or { })
@@ -873,7 +676,6 @@ let
     + ''
         protocol kernel krnv6 {
             scan time ${toString b.kernelScanTime};
-            ${lib.optionalString (b.kernelPersist or false) "persist;"}
       ${vrfLine "    " b}${kernelTableLine b}
             ipv6 {
                 import none;
@@ -892,7 +694,6 @@ let
 
         protocol kernel krnv4 {
             scan time ${toString b.kernelScanTime};
-            ${lib.optionalString (b.kernelPersist or false) "persist;"}
       ${vrfLine "    " b}${kernelTableLine b}
             ipv4 {
                 import none;
@@ -986,7 +787,7 @@ let
     ''
     + section "Filters"
     + ''
-      ${lib.concatMapStrings upstreamExportFilter (upstreamExportVariants b)}
+      ${lib.concatMapStrings upstreamExportFilter (upstreamExportPrepends b)}
             # Never install defaults learned from transit/private upstream sessions.
             filter filter_from_upstream_ipv4 {
                 if net = 0.0.0.0/0 then reject;
@@ -1003,13 +804,6 @@ let
             }
 
       ${ibgpFilters}
-            filter filter_to_route_collector {
-                if !is_valid_network() then reject;
-                if net.type = NET_IP4 && net.len > 24 then reject;
-                if net.type = NET_IP6 && net.len > 48 then reject;
-                accept;
-            }
-
             filter filter_to_route_collector_scrub_private_asn {
                 if !is_valid_network() then reject;
                 if net.type = NET_IP4 && net.len > 24 then reject;
@@ -1021,7 +815,12 @@ let
     ''
     + lib.optionalString b.includeLocixFilters (locixFilters + "\n")
     + lib.optionalString ((b.imperativeRtbh or { }).enable or false) (
-      section "Imperative RTBH" + backboneImperativeRtbhProtocols b
+      section "Imperative RTBH"
+      + imperativeRtbhProtocols {
+        netsetV4 = "MY_IPV4_NETSET";
+        netsetV6 = "MY_IPV6_NETSET";
+        extraMatch = " && !is_my_backbone_net()";
+      } b
     )
     + section "Other routers of the network"
     + ''
@@ -1085,18 +884,14 @@ let
           + lib.optionalString (b.locix.ipv6Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv6)"
-            + locixTemplate "ipv6" false (inheritVrf b b.locix)
-            + "\n"
-            + locixTemplate "ipv6" true (inheritVrf b b.locix)
+            + locixTemplate "ipv6" (inheritVrf b b.locix)
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv6") b.locix.ipv6Peers
           )
           + lib.optionalString (b.locix.ipv4Peers != [ ]) (
             "\n"
             + section "LocIX Route Servers (IPv4)"
-            + locixTemplate "ipv4" false (inheritVrf b b.locix)
-            + "\n"
-            + locixTemplate "ipv4" true (inheritVrf b b.locix)
+            + locixTemplate "ipv4" (inheritVrf b b.locix)
             + "\n"
             + lib.concatMapStringsSep "\n" (locixPeerBlock "ipv4") b.locix.ipv4Peers
           )
@@ -1113,11 +908,6 @@ let
       timeformat protocol iso long;
 
       router id ${c.routerId};
-
-      # thread group worker {
-      #   threads ${toString c.threads};
-      #   default on;
-      # };
 
     ''
     + rtbhTableDefines (c.imperativeRtbh or { })
@@ -1190,7 +980,11 @@ let
 
     ''
     + lib.optionalString ((c.imperativeRtbh or { }).enable or false) (
-      section "Imperative RTBH" + customerImperativeRtbhProtocols c
+      section "Imperative RTBH"
+      + imperativeRtbhProtocols {
+        netsetV4 = "MY_IPV4_NETS";
+        netsetV6 = "MY_IPV6_NETS";
+      } c
     )
     + customerBfdProtocol c
     + section "Functions"

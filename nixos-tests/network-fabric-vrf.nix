@@ -153,7 +153,6 @@ let
         profile = "backbone";
         backbone = {
           routerId = if side == "left" then "10.0.0.1" else "10.0.0.2";
-          threads = 1;
           myAs = 64512;
           myIPv6 = if side == "left" then "fd00::1" else "fd00::2";
           myIPv4 = if side == "left" then "10.0.0.1" else "10.0.0.2";
