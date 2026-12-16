@@ -361,6 +361,10 @@ in
       vrf = "vrf-inet";
       kernelTable = 100;
       kernelScanTime = 200;
+      # Rewriting the full table into the kernel fed a loop: each sweep overflowed
+      # the netlink socket, which forced another full resync, pinning BIRD at ~90%
+      # CPU (2026-12-16). The FIB gets our space plus the iBGP default instead.
+      kernelDefaultOnly = true;
       # The iBGP between dus1 and mlh1 rides a residential line with no other
       # path to fail over to: a 1.5 s detection only turned brief loss into a
       # session reset and a full table reinstall on mlh1 (2026-10-15 14:51 UTC).

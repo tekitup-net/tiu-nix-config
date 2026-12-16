@@ -245,6 +245,13 @@ let
   # peer with importDefault accepts one. Everything else drops defaults as bogons.
   hasIbgpDefaultExport = b: lib.any (peer: peer.exportDefault or false) b.iBgpPeers;
 
+  # kernelDefaultOnly keeps the full table in BIRD but out of the kernel: only our
+  # own space, customer routes and defaults reach the FIB. BGP routes only; babel,
+  # statics and RTBH are decided above it in the kernel filter.
+  kernelDefaultOnlyLine =
+    b: netset:
+    lib.optionalString (b.kernelDefaultOnly or false)
+      "if source = RTS_BGP && net.len != 0 && !(net ~ ${netset}) && !(bgp_large_community ~ [ CUSTOMER_ROUTE_LC ]) then reject;";
 
   ibgpDefaultStatics = ''
 
@@ -875,6 +882,7 @@ let
                     if dest = RTD_BLACKHOLE && net ~ MY_IPV6_NETSET && net.len = 128 && !(net ~ MY_IPV6_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || (source = RTS_PIPE && proto = "rtbh_pipe_v6")) then accept;
                     if source = RTS_STATIC && net ~ MY_IPV6_NETSET then accept;
                     if source = RTS_STATIC then reject;
+      ${kernelDefaultOnlyLine b "MY_IPV6_NETSET"}
                     krt_prefsrc = MY_IPV6;
                     accept;
                 };
@@ -893,6 +901,7 @@ let
                     if dest = RTD_BLACKHOLE && net ~ MY_IPV4_NETSET && net.len = 32 && !(net ~ MY_IPV4_BACKBONE_NETSET) && (bgp_large_community ~ [ RTBH_LC ] || (source = RTS_PIPE && proto = "rtbh_pipe_v4")) then accept;
                     if source = RTS_STATIC && net ~ MY_IPV4_NETSET then accept;
                     if source = RTS_STATIC then reject;
+      ${kernelDefaultOnlyLine b "MY_IPV4_NETSET"}
                     krt_prefsrc = MY_IPV4;
                     accept;
                 };
