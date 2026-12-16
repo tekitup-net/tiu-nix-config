@@ -257,6 +257,7 @@ let
         # - Accept /128 only if blackhole
         filter locix_v6_import {
             if net = ::/0 then reject;
+            if is_my_net() then reject;
             if !is_valid_network() then reject;
 
             # Blackhole routes
@@ -303,6 +304,7 @@ let
         # - Accept /32 only if blackhole
         filter locix_v4_import {
             if net = 0.0.0.0/0 then reject;
+            if is_my_net() then reject;
             if !is_valid_network() then reject;
 
             # Blackhole routes
@@ -788,9 +790,12 @@ let
     + section "Filters"
     + ''
       ${lib.concatMapStrings upstreamExportFilter (upstreamExportPrepends b)}
-            # Never install defaults learned from transit/private upstream sessions.
+            # Never install defaults learned from transit/private upstream sessions, nor
+            # our own space: at preference 150 it would beat the iBGP path to a customer
+            # (80), so a leaked or hijacked customer /48 would win.
             filter filter_from_upstream_ipv4 {
                 if net = 0.0.0.0/0 then reject;
+                if is_my_net() then reject;
                 if net.len > 24 then reject;
                 if !is_valid_network() then reject;
                 accept;
@@ -798,6 +803,7 @@ let
 
             filter filter_from_upstream_ipv6 {
                 if net = ::/0 then reject;
+                if is_my_net() then reject;
                 if net.len > 48 then reject;
                 if !is_valid_network() then reject;
                 accept;
