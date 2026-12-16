@@ -1056,6 +1056,153 @@ let
           };
       }
     '';
+
+  # The router data is free-form (types.attrs) and read with `or` defaults, so a
+  # misspelt key would silently fall back to the default. Every key the
+  # generator reads is listed here; anything else fails the evaluation.
+  unknownKeys = path: allowed: attrs: map (k: "${path}.${k}") (lib.subtractLists allowed (lib.attrNames attrs));
+  unknownKeysIn =
+    path: allowed: list:
+    lib.concatLists (lib.imap0 (i: x: unknownKeys "${path}[${toString i}]" allowed x) list);
+
+  bfdTimerKeys = [
+    "interval"
+    "multiplier"
+    "idleTxInterval"
+  ];
+  imperativeRtbhKeys = [
+    "enable"
+    "table"
+    "scanTime"
+  ];
+  externalPeerKeys = [
+    "protocolName"
+    "local"
+    "neighbor"
+    "external"
+    "remoteAs"
+    "family"
+    "multihop"
+    "addPathsTx"
+    "nextHopSelf"
+    "importLine"
+    "exportLine"
+    "exportPrepend"
+    "importLocalPref"
+    "preference"
+    "vrf"
+  ];
+
+  clientKeyErrors =
+    path: client:
+    unknownKeys path [ "asName" "asNumber" "netsV4" "netsV6" "sessions" ] client
+    ++ unknownKeys "${path}.netsV4" [ "name" "prefixes" ] (client.netsV4 or { })
+    ++ unknownKeys "${path}.netsV6" [ "name" "prefixes" ] (client.netsV6 or { })
+    ++ lib.concatLists (
+      lib.imap0 (
+        i: session:
+        let
+          sessionPath = "${path}.sessions[${toString i}]";
+        in
+        unknownKeys sessionPath [
+          "protocolName"
+          "local"
+          "neighbor"
+          "vrf"
+          "bfd"
+          "bfdInterface"
+          "families"
+        ] session
+        ++ unknownKeysIn "${sessionPath}.families" [
+          "family"
+          "netset"
+          "importLimit"
+          "maxPrefixLength"
+          "rtbhPrefixLength"
+          "extendedNextHop"
+        ] (session.families or [ ])
+      ) (client.sessions or [ ])
+    );
+
+  backboneKeyErrors =
+    b:
+    let
+      locix = b.locix or { };
+    in
+    unknownKeys "backbone" [
+      "routerId"
+      "myAs"
+      "myIPv4"
+      "myIPv6"
+      "vrf"
+      "kernelTable"
+      "kernelScanTime"
+      "kernelDefaultOnly"
+      "staticRouteAction"
+      "defaultBlackholeRoutes"
+      "imperativeRtbh"
+      "bfd"
+      "directInterface"
+      "babelInterfaces"
+      "includeLocixFilters"
+      "iBgpPeers"
+      "externalPeers"
+      "routeCollectors"
+      "locix"
+      "clients"
+    ] b
+    ++ unknownKeys "backbone.bfd" ([ "enable" "multihop" ] ++ bfdTimerKeys) (b.bfd or { })
+    ++ unknownKeys "backbone.bfd.multihop" bfdTimerKeys ((b.bfd or { }).multihop or { })
+    ++ unknownKeys "backbone.imperativeRtbh" imperativeRtbhKeys (b.imperativeRtbh or { })
+    ++ unknownKeysIn "backbone.iBgpPeers" [
+      "protocolName"
+      "neighbor"
+      "preference"
+      "bfd"
+      "importDefault"
+      "exportDefault"
+      "vrf"
+    ] (b.iBgpPeers or [ ])
+    ++ unknownKeysIn "backbone.externalPeers" externalPeerKeys (b.externalPeers or [ ])
+    ++ unknownKeysIn "backbone.routeCollectors" externalPeerKeys (b.routeCollectors or [ ])
+    ++ unknownKeys "backbone.locix" [
+      "localIPv4"
+      "localIPv6"
+      "preference"
+      "vrf"
+      "ipv4Peers"
+      "ipv6Peers"
+    ] locix
+    ++ unknownKeysIn "backbone.locix.ipv4Peers" [ "protocolName" "neighbor" "remoteAs" ] (
+      locix.ipv4Peers or [ ]
+    )
+    ++ unknownKeysIn "backbone.locix.ipv6Peers" [ "protocolName" "neighbor" "remoteAs" ] (
+      locix.ipv6Peers or [ ]
+    )
+    ++ lib.concatLists (
+      lib.imap0 (i: clientKeyErrors "backbone.clients[${toString i}]") (b.clients or [ ])
+    );
+
+  customerRouterKeyErrors =
+    c:
+    unknownKeys "customerRouter" [
+      "routerId"
+      "myAs"
+      "upstreamAs"
+      "myIPv4"
+      "myIPv6"
+      "ipv4Nets"
+      "ipv6Nets"
+      "ipv4Aggregate"
+      "ipv6Aggregate"
+      "imperativeRtbh"
+      "bfd"
+      "upstream"
+      "vrf"
+    ] c
+    ++ unknownKeys "customerRouter.bfd" ([ "enable" "interface" ] ++ bfdTimerKeys) (c.bfd or { })
+    ++ unknownKeys "customerRouter.imperativeRtbh" imperativeRtbhKeys (c.imperativeRtbh or { })
+    ++ unknownKeys "customerRouter.upstream" [ "local" "neighbor" ] (c.upstream or { });
 in
 {
   options.tiu.bird = {
@@ -1083,6 +1230,21 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions =
+      let
+        errors =
+          if cfg.profile == "backbone" then
+            backboneKeyErrors cfg.backbone
+          else
+            customerRouterKeyErrors cfg.customerRouter;
+      in
+      [
+        {
+          assertion = errors == [ ];
+          message = "tiu.bird: unknown keys (misspelt?): ${lib.concatStringsSep ", " errors}";
+        }
+      ];
+
     services.bird = {
       enable = true;
       autoReload = true;
