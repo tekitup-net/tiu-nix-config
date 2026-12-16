@@ -155,17 +155,18 @@ in
           { Address = "2001:861:4f46:24b0::17/64"; }
         ];
         routes = [
-          # Ordinary default: in table 100 nothing competes with it. BIRD never
-          # exports a default to the kernel -- the blackhole defaults from
-          # defaultBlackholeRoutes are RTS_STATIC outside MY_IPV6_NETSET, which
-          # the kernel export filter rejects.
+          # Fallback default only: BIRD installs the iBGP default from par1/dus1 at
+          # metric 32, which must win over this one (networkd's IPv4 default is
+          # metric 0). This one carries traffic only while BIRD has no iBGP default.
           {
             Gateway = "10.66.86.254";
             PreferredSource = "10.66.86.17";
+            Metric = 4096;
           }
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
             PreferredSource = "2001:861:4f46:24b0::17";
+            Metric = 4096;
           }
           {
             Gateway = "fe80::4615:24ff:fe1c:3554";
@@ -379,10 +380,12 @@ in
         {
           protocolName = "iBGP_de_dus1";
           neighbor = "2a0c:b641:890:ffff::1";
+          importDefault = true;
         }
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
+          importDefault = true;
           # Send outbound through Paris: the path from dus1 lost about 30% of
           # packets in phases (2026-11-01) without tripping BFD, while par1 stayed
           # clean. Falls back to dus1 when this session goes down.

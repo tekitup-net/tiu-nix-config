@@ -915,15 +915,16 @@ let
           route MY_IPV4_NET ${b.staticRouteAction};
       }
     ''
+    # Preference 1: the blackhole is a last resort, below any iBGP-learned default.
     + lib.optionalString b.defaultBlackholeRoutes ''
 
       protocol static default_route_ipv4 {
-          ipv4;
+          ipv4 { preference 1; };
           route 0.0.0.0/0 blackhole;
       }
 
       protocol static default_route_ipv6 {
-          ipv6;
+          ipv6 { preference 1; };
           route ::/0 blackhole;
       }
     ''
