@@ -237,6 +237,9 @@ in
         {
           protocolName = "iBGP_fr_mlh1";
           neighbor = "2a0c:b641:890:ffff::2";
+          # An unreachable default, so mlh1 can route via us without the full table
+          # in its kernel.
+          exportDefault = true;
         }
         {
           protocolName = "iBGP_de_dus1";

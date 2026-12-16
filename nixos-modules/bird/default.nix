@@ -202,6 +202,10 @@ let
     let
       preference = peer.preference or defaultPreference;
       bfd = peer.bfd or true;
+      importFilter =
+        if peer.importDefault or false then "filter_from_ibgp_with_default" else "filter_from_ibgp";
+      exportFilter =
+        if peer.exportDefault or false then "filter_to_ibgp_with_default" else "filter_to_ibgp";
     in
     ''
       protocol bgp ${peer.protocolName} {
@@ -219,8 +223,8 @@ let
 
           ipv4 {
               preference ${toString preference};
-              import filter filter_from_ibgp;
-              export filter filter_to_ibgp;
+              import filter ${importFilter};
+              export filter ${exportFilter};
               import keep filtered;
               next hop self;
               extended next hop on;
@@ -228,12 +232,71 @@ let
 
           ipv6 {
               preference ${toString preference};
-              import filter filter_from_ibgp;
-              export filter filter_to_ibgp;
+              import filter ${importFilter};
+              export filter ${exportFilter};
               import keep filtered;
               next hop self;
           };
       }
+    '';
+
+  # Default origination between backbone routers: a router with exportDefault
+  # on a peer sends it an unreachable default (from ibgp_default_v4/v6), and a
+  # peer with importDefault accepts one. Everything else drops defaults as bogons.
+  hasIbgpDefaultExport = b: lib.any (peer: peer.exportDefault or false) b.iBgpPeers;
+
+
+  ibgpDefaultStatics = ''
+
+    protocol static ibgp_default_v4 {
+        ipv4;
+        route 0.0.0.0/0 unreachable;
+    }
+
+    protocol static ibgp_default_v6 {
+        ipv6;
+        route ::/0 unreachable;
+    }
+  '';
+
+  ibgpFilters =
+    let
+      fromIbgp = ''
+        if has_rtbh_community() then {
+            if is_my_backbone_net() then reject;
+            if is_my_net() && is_rtbh_prefix_len() then {
+                dest = RTD_BLACKHOLE;
+                bgp_large_community.add(RTBH_LC);
+                accept;
+            }
+            reject;
+        }
+        if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+        reject;
+      '';
+      toIbgp = ''
+        if is_rtbh_allowed_net() then {
+            bgp_large_community.add(RTBH_LC);
+            accept;
+        }
+        if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
+        reject;
+      '';
+    in
+    ''
+      filter filter_from_ibgp {
+      ${fromIbgp}}
+
+      filter filter_from_ibgp_with_default {
+          if net.len = 0 && source = RTS_BGP then accept;
+      ${fromIbgp}}
+
+      filter filter_to_ibgp {
+      ${toIbgp}}
+
+      filter filter_to_ibgp_with_default {
+          if net.len = 0 && (proto = "ibgp_default_v4" || proto = "ibgp_default_v6") then accept;
+      ${toIbgp}}
     '';
 
   locixFilters = ''
@@ -864,6 +927,7 @@ let
           route ::/0 blackhole;
       }
     ''
+    + lib.optionalString (hasIbgpDefaultExport b) ibgpDefaultStatics
     + backboneBfdProtocol b
     + section "Functions"
     + ''
@@ -928,29 +992,7 @@ let
                 accept;
             }
 
-            filter filter_from_ibgp {
-                if has_rtbh_community() then {
-                    if is_my_backbone_net() then reject;
-                    if is_my_net() && is_rtbh_prefix_len() then {
-                        dest = RTD_BLACKHOLE;
-                        bgp_large_community.add(RTBH_LC);
-                        accept;
-                    }
-                    reject;
-                }
-                if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
-                reject;
-            }
-
-            filter filter_to_ibgp {
-                if is_rtbh_allowed_net() then {
-                    bgp_large_community.add(RTBH_LC);
-                    accept;
-                }
-                if source = RTS_BGP && is_valid_network() && !is_my_backbone_net() then accept;
-                reject;
-            }
-
+      ${ibgpFilters}
             filter filter_to_route_collector {
                 if !is_valid_network() then reject;
                 if net.type = NET_IP4 && net.len > 24 then reject;
