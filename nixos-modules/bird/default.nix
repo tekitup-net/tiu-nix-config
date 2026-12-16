@@ -1035,8 +1035,12 @@ let
       ${vrfLine "    " b}
     ''
     + lib.concatMapStrings (iface: ''
+      # wired, not tunnel: the only difference in BIRD is that tunnel adds an
+      # RTT-based cost (and rtt cost 0 is overridden back to it). Every jitter
+      # step changed the metric to the loopbacks and re-resolved the whole iBGP
+      # table behind them (~100k route updates/s on mlh1).
       interface "${iface}" {
-          type tunnel;
+          type wired;
           limit 8;
       };
     '') b.babelInterfaces
