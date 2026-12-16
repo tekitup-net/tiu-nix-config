@@ -385,15 +385,17 @@ in
           protocolName = "iBGP_de_dus1";
           neighbor = "2a0c:b641:890:ffff::1";
           importDefault = true;
+          # Send outbound through Düsseldorf: since 2026-12-02 the IPv6 path from
+          # Webconex to this line (AS5410) goes 6939 1299, putting the par1 tunnel
+          # at 72 ms RTT against 26 ms to dus1. Falls back to par1 when this
+          # session goes down. Paris was preferred from 2026-11-01 over ~30% loss
+          # in phases towards dus1, likely the BIRD churn fixed on 2026-12-16.
+          preference = 90;
         }
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
           importDefault = true;
-          # Send outbound through Paris: the path from dus1 lost about 30% of
-          # packets in phases (2026-11-01) without tripping BFD, while par1 stayed
-          # clean. Falls back to dus1 when this session goes down.
-          preference = 90;
         }
       ];
       externalPeers = [ ];
