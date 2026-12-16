@@ -108,10 +108,37 @@ in
             Metric = 5;
             Destination = "2a0c:b641:14f:ffff:176:160:190:11/128";
           }
+          # Pin the ixFabric tunnel underlay to Servperso, whatever BIRD learns.
+          {
+            Gateway = "194.28.99.222";
+            PreferredSource = "194.28.99.203";
+            Metric = 5;
+            Destination = "194.28.99.186/32";
+          }
         ];
         networkConfig.Tunnel = [
           "ip6tnl_fr_mlh1"
           "ip6tnl_fr_par1"
+          "gretap_ixfabric"
+        ];
+      };
+
+      # ixFabric Düsseldorf (rs1.dus.de, sponsored by Servperso): a virtual IX
+      # reached over GRETAP from our Servperso address, so it does not depend on
+      # BIRD announcing the loopback.
+      "30-ixfabric-dus" = {
+        matchConfig.Name = "gretap_ixfabric";
+        networkConfig = {
+          VRF = "vrf-inet";
+          IPv6AcceptRA = false;
+        };
+        addresses = [
+          # Link scope, as on LocIX: never a source for host-originated traffic.
+          {
+            Address = "100.66.181.128/22";
+            Scope = "link";
+          }
+          { Address = "2a0e:8f01:1000:46::189/64"; }
         ];
       };
 
@@ -128,6 +155,19 @@ in
           }
           { Address = "2a0c:b641:701::a5:20:8674:1/64"; }
         ];
+      };
+    };
+
+    netdevs."30-ixfabric-dus" = {
+      netdevConfig = {
+        Kind = "gretap";
+        Name = "gretap_ixfabric";
+        Description = "ixFabric Duesseldorf (rs1.dus.de)";
+      };
+      tunnelConfig = {
+        Local = "194.28.99.203";
+        Remote = "194.28.99.186";
+        TTL = 255;
       };
     };
 
@@ -240,6 +280,25 @@ in
           neighbor = "2a0c:b640:10::ffff";
           external = true;
           remoteAs = 34872;
+          family = "ipv6";
+          nextHopSelf = "ibgp";
+        }
+        # ixFabric Duesseldorf route server (rs1.dus.de), over gretap_ixfabric.
+        {
+          protocolName = "BGP_IXFABRIC_RS1_V4";
+          local = "100.66.181.128";
+          neighbor = "100.66.183.254";
+          external = true;
+          remoteAs = 24381;
+          family = "ipv4";
+          nextHopSelf = "ibgp";
+        }
+        {
+          protocolName = "BGP_IXFABRIC_RS1_V6";
+          local = "2a0e:8f01:1000:46::189";
+          neighbor = "2a0e:8f01:1000:46::1";
+          external = true;
+          remoteAs = 24381;
           family = "ipv6";
           nextHopSelf = "ibgp";
         }
