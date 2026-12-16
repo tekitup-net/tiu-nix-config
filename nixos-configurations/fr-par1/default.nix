@@ -249,9 +249,13 @@ in
         {
           protocolName = "BGP_Webconex_V4";
           # Backup to Servperso while Webconex is new: a longer path keeps
-          # inbound on dus1, a lower LOCAL_PREF keeps outbound there too.
+          # inbound on dus1. Outbound needs a preference below iBGP (80): BIRD
+          # compares it before LOCAL_PREF, so at the eBGP default (150) par1 sent
+          # its own traffic out through Webconex despite the LOCAL_PREF of 50.
+          # The tunnel underlay is unaffected: /128 routes and table 200 pin it.
           exportPrepend = 2;
           importLocalPref = 50;
+          preference = 70;
           local = "94.176.160.189";
           neighbor = "94.176.160.190";
           external = true;
@@ -263,6 +267,7 @@ in
           protocolName = "BGP_Webconex_V6";
           exportPrepend = 2;
           importLocalPref = 50;
+          preference = 70;
           local = "2a0c:b641:14f:ffff:176:160:190:11";
           neighbor = "2a0c:b641:14f:ffff:176:160:190:3";
           external = true;
