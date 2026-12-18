@@ -114,8 +114,16 @@ let
       }        ${importLine}
               ${exportLine}
               ${nextHopSelf}
-      ${lib.optionalString keepFiltered "        import keep filtered;\n"}    };
+      ${lib.optionalString keepFiltered "        import keep filtered;\n"}${
+        receiveLimitLine (peer.receiveLimit or null)
+      }    };
     '';
+
+  # A leak (an IX route server or upstream sending far more than usual) shuts the
+  # session down instead of filling the table; `birdc enable <proto>` once fixed.
+  receiveLimitLine =
+    limit:
+    lib.optionalString (limit != null) "        receive limit ${toString limit} action disable;\n";
 
   externalPeerBlock =
     defaultPreference: peer:
@@ -259,6 +267,7 @@ let
             if net = ::/0 then reject;
             if is_my_net() then reject;
             if !is_valid_network() then reject;
+            if is_bogon_as_path() then reject;
 
             # Blackhole routes
             if bgp_large_community ~ [ LOCIX_BH ] then {
@@ -306,6 +315,7 @@ let
             if net = 0.0.0.0/0 then reject;
             if is_my_net() then reject;
             if !is_valid_network() then reject;
+            if is_bogon_as_path() then reject;
 
             # Blackhole routes
             if bgp_large_community ~ [ LOCIX_BH ] then {
@@ -368,7 +378,7 @@ let
               export filter locix_${filterPrefix}_export${scrubSuffix};
               import keep filtered;
               next hop self ibgp;
-          };
+      ${receiveLimitLine (locix.receiveLimit or null)}    };
       }
     '';
 
@@ -603,6 +613,9 @@ let
     + ''
 
       define PRIVATE_ASNS = [ 64512..65534, 4200000000..4294967294 ];
+      # Reserved, documentation and private ASNs (AS 0, AS_TRANS, RFC 5398/6996/7300):
+      # none belongs in a path learned from the Internet.
+      define BOGON_ASNS = [ 0, 23456, 64496..131071, 4200000000..4294967295 ];
     ''
     + lib.optionalString b.includeLocixFilters ''
 
@@ -780,6 +793,10 @@ let
           );
       }
 
+      function is_bogon_as_path() -> bool {
+          return bgp_path.len > 50 || bgp_path.filter(BOGON_ASNS).len > 0;
+      }
+
       function is_valid_network() -> bool {
           if net.type = NET_IP4 then return !(net ~ IPV4_BOGON_NETSET);
           if net.type = NET_IP6 then return (net ~ [ 2000::/3+ ] && !(net ~ IPV6_BOGON_NETSET));
@@ -798,6 +815,7 @@ let
                 if is_my_net() then reject;
                 if net.len > 24 then reject;
                 if !is_valid_network() then reject;
+                if is_bogon_as_path() then reject;
                 accept;
             }
 
@@ -806,6 +824,7 @@ let
                 if is_my_net() then reject;
                 if net.len > 48 then reject;
                 if !is_valid_network() then reject;
+                if is_bogon_as_path() then reject;
                 accept;
             }
 
@@ -1090,6 +1109,7 @@ let
     "exportPrepend"
     "importLocalPref"
     "preference"
+    "receiveLimit"
     "vrf"
   ];
 
@@ -1169,6 +1189,7 @@ let
       "localIPv4"
       "localIPv6"
       "preference"
+      "receiveLimit"
       "vrf"
       "ipv4Peers"
       "ipv6Peers"

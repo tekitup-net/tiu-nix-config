@@ -267,6 +267,9 @@ in
       externalPeers = [
         {
           protocolName = "BGP_Servperso_V4";
+          # Full table ~1.08M (2026-12): the limit only catches a leak or a
+          # deaggregation storm. Raise it before the table gets near it.
+          receiveLimit = 1500000;
           local = "194.28.99.203";
           neighbor = "194.28.99.222";
           external = true;
@@ -276,6 +279,8 @@ in
         }
         {
           protocolName = "BGP_Servperso_V6";
+          # Full table ~261k (2026-12); see the IPv4 limit.
+          receiveLimit = 500000;
           local = "2a0c:b640:10::203";
           neighbor = "2a0c:b640:10::ffff";
           external = true;
@@ -286,6 +291,8 @@ in
         # ixFabric Duesseldorf route server (rs1.dus.de), over gretap_ixfabric.
         {
           protocolName = "BGP_IXFABRIC_RS1_V4";
+          # ~94 routes today (2026-12): room to grow, not for a full-table leak.
+          receiveLimit = 5000;
           local = "100.66.181.128";
           neighbor = "100.66.183.254";
           external = true;
@@ -295,6 +302,7 @@ in
         }
         {
           protocolName = "BGP_IXFABRIC_RS1_V6";
+          receiveLimit = 5000;
           local = "2a0e:8f01:1000:46::189";
           neighbor = "2a0e:8f01:1000:46::1";
           external = true;
@@ -328,6 +336,8 @@ in
         }
       ];
       locix = {
+        # Route servers send ~1.1k v4 / ~1.9k v6 (2026-12).
+        receiveLimit = 20000;
         localIPv4 = "185.1.155.74";
         localIPv6 = "2a0c:b641:701::a5:20:8674:1";
         ipv6Peers = [

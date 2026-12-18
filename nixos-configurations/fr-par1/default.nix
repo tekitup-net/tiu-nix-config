@@ -248,6 +248,9 @@ in
       externalPeers = [
         {
           protocolName = "BGP_Webconex_V4";
+          # Full table ~1.08M (2026-12): the limit only catches a leak or a
+          # deaggregation storm. Raise it before the table gets near it.
+          receiveLimit = 1500000;
           # Backup to Servperso while Webconex is new: a longer path keeps
           # inbound on dus1. Outbound needs a preference below iBGP (80): BIRD
           # compares it before LOCAL_PREF, so at the eBGP default (150) par1 sent
@@ -265,6 +268,8 @@ in
         }
         {
           protocolName = "BGP_Webconex_V6";
+          # Full table ~261k (2026-12); see the IPv4 limit.
+          receiveLimit = 500000;
           exportPrepend = 2;
           importLocalPref = 50;
           preference = 70;

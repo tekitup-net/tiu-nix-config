@@ -1,7 +1,7 @@
 { pkgs, birdModule }:
 # What the backbone profile announces to transit, and what it accepts from it.
-# One neighbour runs three roles on separate addresses: transit A (AS65000),
-# transit B (AS65001) carrying a "full table" route, and a private-AS customer.
+# One neighbour runs three roles on separate addresses: transit A (AS1000),
+# transit B (AS1001) carrying a "full table" route, and a private-AS customer.
 let
   lan = {
     router4 = "10.9.0.1";
@@ -96,10 +96,10 @@ pkgs.testers.runNixOSTest {
             babelInterfaces = [ ];
             iBgpPeers = [ ];
             externalPeers = [
-              (transit "TRANSIT_A_V4" lan.router4 lan.transitA4 65000 "ipv4")
-              (transit "TRANSIT_A_V6" lan.router6 lan.transitA6 65000 "ipv6")
-              (transit "TRANSIT_B_V4" lan.router4 lan.transitB4 65001 "ipv4")
-              (transit "TRANSIT_B_V6" lan.router6 lan.transitB6 65001 "ipv6")
+              (transit "TRANSIT_A_V4" lan.router4 lan.transitA4 1000 "ipv4")
+              (transit "TRANSIT_A_V6" lan.router6 lan.transitA6 1000 "ipv6")
+              (transit "TRANSIT_B_V4" lan.router4 lan.transitB4 1001 "ipv4")
+              (transit "TRANSIT_B_V6" lan.router6 lan.transitB6 1001 "ipv6")
             ];
             routeCollectors = [ ];
             locix = {
@@ -202,7 +202,11 @@ pkgs.testers.runNixOSTest {
             protocol static hijack4 { ipv4 { table ta4; }; route 191.96.88.0/24 unreachable; }
             protocol static hijack6 { ipv6 { table ta6; }; route 2a0c:b641:891::/48 unreachable; }
             # Transit B carries the rest of the Internet.
-            protocol static world4 { ipv4 { table tb4; }; route 8.8.8.0/24 unreachable; }
+            protocol static world4 {
+                ipv4 { table tb4; };
+                route 8.8.8.0/24 unreachable;
+                route 9.9.9.0/24 unreachable;
+            }
             protocol static world6 { ipv6 { table tb6; }; route 2001:4860::/32 unreachable; }
             # The customer: one prefix inside its netset, one outside.
             protocol static cust4 { ipv4 { table tc4; }; route 191.96.88.128/26 unreachable; route 191.96.88.0/26 unreachable; }
@@ -210,19 +214,23 @@ pkgs.testers.runNixOSTest {
 
             template bgp to_router { passive off; }
             protocol bgp transit_a_v4 from to_router {
-                local ${lan.transitA4} as 65000; neighbor ${lan.router4} as 208674;
+                local ${lan.transitA4} as 1000; neighbor ${lan.router4} as 208674;
                 ipv4 { table ta4; import all; export where source = RTS_STATIC; };
             }
             protocol bgp transit_a_v6 from to_router {
-                local ${lan.transitA6} as 65000; neighbor ${lan.router6} as 208674;
+                local ${lan.transitA6} as 1000; neighbor ${lan.router6} as 208674;
                 ipv6 { table ta6; import all; export where source = RTS_STATIC; };
             }
             protocol bgp transit_b_v4 from to_router {
-                local ${lan.transitB4} as 65001; neighbor ${lan.router4} as 208674;
-                ipv4 { table tb4; import all; export where source = RTS_STATIC; };
+                local ${lan.transitB4} as 1001; neighbor ${lan.router4} as 208674;
+                # 9.9.9.0/24 comes with a private AS in its path.
+                ipv4 { table tb4; import all; export filter {
+                    if net = 9.9.9.0/24 then bgp_path.prepend(64512);
+                    if source = RTS_STATIC then accept; reject;
+                }; };
             }
             protocol bgp transit_b_v6 from to_router {
-                local ${lan.transitB6} as 65001; neighbor ${lan.router6} as 208674;
+                local ${lan.transitB6} as 1001; neighbor ${lan.router6} as 208674;
                 ipv6 { table tb6; import all; export where source = RTS_STATIC; };
             }
             protocol bgp customer_v4 from to_router {
@@ -273,5 +281,11 @@ pkgs.testers.runNixOSTest {
     best = router.succeed("birdc show route for 2a0c:b641:891::/48 primary")
     assert "CLIENT_TEST_V6" in best, best
     assert "191.96.88.0/24" in router.succeed("birdc show route filtered protocol TRANSIT_A_V4")
+
+    # A private AS in the path is refused; an ordinary route is not.
+    router.wait_until_succeeds(
+        "birdc show route protocol TRANSIT_B_V4 | grep -q 8.8.8.0/24", timeout=60)
+    filtered = router.succeed("birdc show route filtered protocol TRANSIT_B_V4")
+    assert "9.9.9.0/24" in filtered, filtered
   '';
 }
