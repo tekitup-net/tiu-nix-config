@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, config, ... }:
 let
   trafficShaping = import ../../nixos-modules/traffic-shaping/backbone.nix;
 in
@@ -32,7 +32,10 @@ in
 
   tiu.networkFabric = {
     enable = true;
-    firewall.notrackTransit = true;
+    firewall = {
+      notrackTransit = true;
+      extraUDPPorts = [ 51820 ];
+    };
     interfaces = {
       # ens18: port to an IXP that is not turned up on our side yet.
       ens18.useDHCP = false;
@@ -79,6 +82,22 @@ in
     };
 
     networks = {
+      # Babel and iBGP to fr-mrs1, as over the GRE links.
+      "30-wg-fr-mrs1" = {
+        matchConfig.Name = "wg_fr_mrs1";
+        networkConfig.VRF = "vrf-inet";
+        # 1500 - 20 IPv4 - 8 UDP - 32 WireGuard = 1440; 1420 leaves room for the
+        # hoster's NAT path; 1480-byte outer packets pass (2026-12-20).
+        linkConfig = {
+          MTUBytes = 1420;
+          Multicast = true;
+        };
+        addresses = [
+          { Address = "fe80::6:1/64"; }
+          { Address = "169.254.6.1/30"; }
+        ];
+      };
+
       "30-main-upstream" = {
         matchConfig.PermanentMACAddress = "bc:24:11:42:f3:34";
         networkConfig.VRF = "vrf-inet";
@@ -171,6 +190,37 @@ in
       };
     };
 
+    # fr-mrs1 sits behind its hoster's IPv4-only NAT: GRE cannot reach it, so
+    # WireGuard over UDP, which mrs1 opens and keeps alive. No Endpoint here.
+    netdevs."30-wg-fr-mrs1" = {
+      netdevConfig = {
+        Kind = "wireguard";
+        Name = "wg_fr_mrs1";
+        Description = "Backbone link to fr-mrs1";
+      };
+      wireguardConfig = {
+        PrivateKeyFile = config.sops.secrets.wireguard_private_key.path;
+        ListenPort = 51820;
+      };
+      wireguardPeers = [
+        {
+          PublicKey = "9uYC/zJJclIUJowe977YKrPN/h/GBJy6r+2B0iwYz2s=";
+          # Babel multicast and every routed destination; no routes are added
+          # (RouteTable= defaults to off), BIRD installs them.
+          AllowedIPs = [
+            "0.0.0.0/0"
+            "::/0"
+          ];
+        }
+      ];
+    };
+
+    mssClamp = {
+      extraInterfaces = [ "wg_fr_mrs1" ];
+      # 60 bytes of IPv4/UDP/WireGuard, plus the 20 kept below the 1440 MTU.
+      encapsulationOverheadBytes = 80;
+    };
+
     backboneLinks = {
       "fr-mlh1" = {
         physicalMtuBytes = 1500;
@@ -224,6 +274,11 @@ in
 
   tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.de-dus1 // { enable = true; };
 
+  sops.secrets.wireguard_private_key = {
+    sopsFile = ../../secrets/de-dus1/secrets.yaml;
+    owner = "systemd-network";
+  };
+
   tiu.bird = {
     enable = true;
     profile = "backbone";
@@ -250,6 +305,7 @@ in
       babelInterfaces = [
         "gre_fr_mlh1"
         "gre_fr_par1"
+        "wg_fr_mrs1"
       ];
       iBgpPeers = [
         {
@@ -262,6 +318,12 @@ in
         {
           protocolName = "iBGP_fr_par1";
           neighbor = "2a0c:b641:890:ffff::3";
+        }
+        {
+          protocolName = "iBGP_fr_mrs1";
+          neighbor = "2a0c:b641:890:ffff::4";
+          # Like mlh1: no transit there, it routes out via us.
+          exportDefault = true;
         }
       ];
       externalPeers = [

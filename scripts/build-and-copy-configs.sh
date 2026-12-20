@@ -8,6 +8,7 @@ cd -- "${script_dir}/.."
 hosts=(
   de-dus1
   fr-mlh1
+  fr-mrs1
   fr-par1
   router-fr-mlh1
 )
@@ -15,6 +16,7 @@ hosts=(
 ips=(
   191.96.88.1
   191.96.88.2
+  191.96.88.4
   191.96.88.3
   191.96.88.64
 )

@@ -396,6 +396,11 @@ in
           neighbor = "2a0c:b641:890:ffff::3";
           importDefault = true;
         }
+        # Full mesh; no default either way, mrs1 has no exit of its own.
+        {
+          protocolName = "iBGP_fr_mrs1";
+          neighbor = "2a0c:b641:890:ffff::4";
+        }
       ];
       externalPeers = [ ];
       routeCollectors = [ ];
