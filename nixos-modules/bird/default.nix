@@ -641,7 +641,7 @@ let
 
       define MY_IPV6_BACKBONE_NETSET = [ 2a0c:b641:890:ffff::/64+ ];
 
-      define MY_IPV4_BACKBONE_NETSET = [ 191.96.88.1/32, 191.96.88.2/32, 191.96.88.3/32 ];
+      define MY_IPV4_BACKBONE_NETSET = [ 191.96.88.1/32, 191.96.88.2/32, 191.96.88.3/32, 191.96.88.4/32 ];
 
       define IPV4_BOGON_NETSET = [
           0.0.0.0/0,
