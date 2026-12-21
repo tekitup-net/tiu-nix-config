@@ -30,13 +30,20 @@
     interfaces = { };
     firewall = {
       notrackTransit = true;
-      # IPv6 only for now: with no ipv4Sources, all IPv4 on the link is dropped.
       peerSourceFilters.mrssite = {
         interface = "peer_mrssite";
+        ipv4Sources = [
+          "191.96.88.20/31"
+          "169.254.4.4/30"
+        ];
         ipv6Sources = [
           "2a0c:b641:89d::/48"
           "fe80::/10"
         ];
+      };
+      peerLinkLocalIsolation.mrssite = {
+        interface = "peer_mrssite";
+        ipv4AllowedDestinations = [ "169.254.4.4/30" ];
       };
     };
     forwarding.manageForeignNextHops = false;
@@ -171,6 +178,7 @@
         };
         addresses = [
           { Address = "fe80::103:1/64"; }
+          { Address = "169.254.4.5/30"; }
         ];
       };
     };
@@ -303,6 +311,10 @@
         {
           asName = "MRSSITE_AS";
           asNumber = 4225119097;
+          netsV4 = {
+            name = "MRSSITE_NETS_V4";
+            prefixes = [ "191.96.88.20/31+" ];
+          };
           netsV6 = {
             name = "MRSSITE_NETS_V6";
             prefixes = [ "2a0c:b641:89d::/48+" ];
@@ -318,6 +330,19 @@
                   importLimit = 20;
                   maxPrefixLength = 64;
                   netset = "MRSSITE_NETS_V6";
+                }
+              ];
+            }
+            {
+              protocolName = "CLIENT_MRSSITE_V4";
+              local = "169.254.4.5";
+              neighbor = "169.254.4.6";
+              families = [
+                {
+                  family = "ipv4";
+                  importLimit = 4;
+                  maxPrefixLength = 32;
+                  netset = "MRSSITE_NETS_V4";
                 }
               ];
             }
