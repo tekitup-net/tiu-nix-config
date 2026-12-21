@@ -34,7 +34,7 @@ in
       peerSourceFilters = {
         tekitup = {
           interface = "peer_tekitup";
-          ipv4Sources = [ "191.96.88.0/25" ];
+          ipv4Sources = [ "191.96.88.64/26" ];
           ipv6Sources = [
             "2a0c:b641:891::/48"
             "fe80::/10"
@@ -414,7 +414,7 @@ in
           asNumber = 4284758580;
           netsV4 = {
             name = "TEKITUP_NETS_V4";
-            prefixes = [ "191.96.88.0/25+" ];
+            prefixes = [ "191.96.88.64/26+" ];
           };
           netsV6 = {
             name = "TEKITUP_NETS_V6";
