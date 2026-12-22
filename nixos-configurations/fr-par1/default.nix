@@ -163,6 +163,16 @@ in
           Table = 200;
           Priority = 900;
         }
+        # WireGuard picks its source after the route: once the peer's prefix goes out
+        # through Webconex, every other packet took the loopback's address, which
+        # fr-mrs1's NAT drops.
+        {
+          IncomingInterface = "lo";
+          IPProtocol = "udp";
+          SourcePort = "51820";
+          Table = 200;
+          Priority = 900;
+        }
       ];
       networkConfig.Tunnel = [
         "ip6tnl_fr_mlh1"
