@@ -24,7 +24,23 @@ let
       networking.firewall.enable = false;
       networking.nftables.enable = true;
       environment.systemPackages = [ pkgs.wireguard-tools ];
+      services.bird = {
+        package = pkgs.bird2;
+        enable = true;
+        config = ''
+          router id 198.51.100.${toString id};
+          protocol device {}
+          protocol bgp client {
+            vrf "vrf-inet";
+            local 169.254.1.${toString id} as ${toString (64512 + id)};
+            neighbor 169.254.1.${toString (3 - id)} as ${toString (64515 - id)};
+            connect delay time 1;
+            ipv4 { import none; export none; };
+          }
+        '';
+      };
       boot.kernel.sysctl = {
+        "net.ipv4.tcp_l3mdev_accept" = 1;
         "net.ipv4.udp_l3mdev_accept" = 1;
         "net.ipv4.raw_l3mdev_accept" = 1;
       };
@@ -117,6 +133,9 @@ pkgs.testers.runNixOSTest {
     router.wait_for_unit("wireguard-endpoints.service")
     assert not remote.succeed("systemctl list-unit-files 'wireguard-endpoints*' --no-legend || :").strip()
 
+    router.wait_until_succeeds("birdc show protocols client | grep Established", timeout=60)
+    session = router.succeed("birdc show protocols client | grep Established")
+
     # From the router, as BFD does there: that traffic is what redials the peer.
     # One ping per packet, because a single one quits on the first send error.
     for name, net in links.items():
@@ -132,7 +151,9 @@ pkgs.testers.runNixOSTest {
         times = [float(t) for t in router.succeed(f"cat /tmp/{name}").split()]
         gap = max(b - a for a, b in zip(times, times[1:]))
         print(f"RESULT {name}: longest gap {gap:.1f}s")
-        assert gap < 1, name
+        # WireGuard needs a new handshake, and a lost ping holds the loop for a second.
+        assert gap < {"client": 1, "wg": 5}[name], name
+    assert router.succeed("birdc show protocols client | grep client") == session, "BGP reset"
     router.succeed("test -z \"$(systemctl --failed --no-legend)\"")
   '';
 }
