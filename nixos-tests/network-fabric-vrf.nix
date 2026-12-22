@@ -86,7 +86,10 @@ let
             matchConfig.Name = "eth1";
             networkConfig = {
               VRF = "vrf-inet";
-              Tunnel = [ "ip6tnl_peer" ];
+              Tunnel = [
+                "ip6tnl_peer"
+                "ip6tnl_short"
+              ];
             };
             addresses = [ { Address = "${underlayAddress}/64"; } ];
             routes = [
@@ -129,6 +132,30 @@ let
             endpoints = {
               local = underlayAddress;
               remote = underlayPeer;
+            };
+          };
+        };
+        # Carries no traffic: a path below 1500 bytes, where the configured MTU
+        # differs from the one the kernel derives from the underlay.
+        backboneLinks.short = {
+          physicalMtuBytes = 1400;
+          maximumOuterPacketCount = 2;
+          encapsulationOverheadBytes = 64;
+          interfaceName = "gre_short";
+          vrf = "vrf-inet";
+          endpoints = {
+            local = "169.254.101.1";
+            remote = "169.254.101.2";
+          };
+          addresses = [ "10.101.0.1/30" ];
+          transport = {
+            type = "gre-over-ip6";
+            interfaceName = "ip6tnl_short";
+            vrf = "vrf-inet";
+            addresses = [ "169.254.101.1/30" ];
+            endpoints = {
+              local = underlayAddress;
+              remote = "fd00:1::9";
             };
           };
         };
@@ -337,5 +364,15 @@ pkgs.testers.runNixOSTest {
     assert not tracked(right, "ipv4", "203.0.113.9"), "IPv4 transit tracked"
     assert not tracked(right, "ipv6", "2001:db8:9::9"), "IPv6 transit tracked"
     assert "packets 0 " not in right.succeed("nft list table inet transit-notrack")
+
+    # A networkd restart makes the kernel recompute the ip6tnl MTU from the
+    # underlay; the configured one has to come back.
+    left.succeed("systemctl restart systemd-networkd.service")
+    left.sleep(5)
+    for action in ("restart", "reload"):
+        assert "mtu 1360" in left.succeed("ip link show ip6tnl_short"), action
+        assert "mtu 2668" in left.succeed("ip link show gre_short"), action
+        left.succeed("networkctl reload")
+        left.sleep(3)
   '';
 }

@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.tiu.networkFabric;
 
@@ -796,6 +801,28 @@ in
           }
         '';
       };
+    };
+
+    # On restart networkd re-sends each tunnel's parameters after applying
+    # MTUBytes, and the kernel then recomputes the ip6tnl MTU from the underlay.
+    # It gives no signal once done, hence setting it repeatedly for 10 seconds.
+    systemd.services.backbone-tunnel-mtu = lib.mkIf (cfg.backboneLinks != { }) {
+      description = "Restore the backbone ip6tnl MTUs after networkd starts";
+      wantedBy = [ "systemd-networkd.service" ];
+      partOf = [ "systemd-networkd.service" ];
+      after = [ "systemd-networkd.service" ];
+      path = [ pkgs.iproute2 ];
+      serviceConfig.Type = "exec";
+      script = ''
+        for _ in {1..10}; do
+          sleep 1
+      ''
+      + lib.concatMapStrings (link: ''
+        ip link set dev ${link.transport.interfaceName} mtu ${toString (ip6tnlMtu link)} || :
+      '') (lib.attrValues cfg.backboneLinks)
+      + ''
+        done
+      '';
     };
 
     systemd.network = {
