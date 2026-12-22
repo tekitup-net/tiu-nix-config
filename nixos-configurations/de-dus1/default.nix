@@ -303,8 +303,15 @@ in
       imperativeRtbh.enable = true;
       directInterface = "dummy";
       babelInterfaces = [
-        "gre_fr_mlh1"
-        "gre_fr_par1"
+        # Fast enough to take over from the par1-mlh1 tunnel before BFD drops iBGP.
+        {
+          name = "gre_fr_mlh1";
+          helloInterval = "1 s";
+        }
+        {
+          name = "gre_fr_par1";
+          helloInterval = "1 s";
+        }
         "wg_fr_mrs1"
       ];
       iBgpPeers = [

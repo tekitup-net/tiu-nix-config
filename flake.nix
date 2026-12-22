@@ -72,6 +72,11 @@
               networkFabricModule = self.nixosModules."network-fabric";
               birdModule = self.nixosModules.bird;
             };
+            backbone-dual-tunnel = import ./nixos-tests/backbone-dual-tunnel.nix {
+              inherit pkgs;
+              networkFabricModule = self.nixosModules."network-fabric";
+              birdModule = self.nixosModules.bird;
+            };
             bird-filters = import ./nixos-tests/bird-filters.nix {
               inherit pkgs;
               birdModule = self.nixosModules.bird;

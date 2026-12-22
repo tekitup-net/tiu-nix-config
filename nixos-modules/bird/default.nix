@@ -863,10 +863,12 @@ let
       # RTT-based cost (and rtt cost 0 is overridden back to it). Every jitter
       # step changed the metric to the loopbacks and re-resolved the whole iBGP
       # table behind them (~100k route updates/s on mlh1).
-      interface "${iface}" {
+      interface "${iface.name or iface}" {
           type wired;
-          limit 8;
-      };
+          limit ${toString (iface.limit or 8)};
+      ${lib.optionalString (iface ? rxcost) "    rxcost ${toString iface.rxcost};\n"}${
+        lib.optionalString (iface ? helloInterval) "    hello interval ${iface.helloInterval};\n"
+      }};
     '') b.babelInterfaces
     + ''
 
@@ -1174,6 +1176,9 @@ let
     ++ unknownKeys "backbone.bfd" ([ "enable" "multihop" ] ++ bfdTimerKeys) (b.bfd or { })
     ++ unknownKeys "backbone.bfd.multihop" bfdTimerKeys ((b.bfd or { }).multihop or { })
     ++ unknownKeys "backbone.imperativeRtbh" imperativeRtbhKeys (b.imperativeRtbh or { })
+    ++ unknownKeysIn "backbone.babelInterfaces" [ "name" "rxcost" "helloInterval" "limit" ] (
+      lib.filter lib.isAttrs (b.babelInterfaces or [ ])
+    )
     ++ unknownKeysIn "backbone.iBgpPeers" [
       "protocolName"
       "neighbor"

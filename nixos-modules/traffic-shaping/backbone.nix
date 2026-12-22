@@ -159,6 +159,10 @@ in
           interface = "gre_fr_par1";
           aggregateRateMbit = 700;
         }
+        {
+          interface = "gre_fr_par1_v4";
+          aggregateRateMbit = 700;
+        }
       ];
     };
 
@@ -166,6 +170,10 @@ in
       tunnels = [
         {
           interface = "gre_fr_mlh1";
+          aggregateRateMbit = 700;
+        }
+        {
+          interface = "gre_fr_mlh1_v4";
           aggregateRateMbit = 700;
         }
         {

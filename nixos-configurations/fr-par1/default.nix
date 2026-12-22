@@ -1,6 +1,9 @@
 { inputs, config, ... }:
 let
   trafficShaping = import ../../nixos-modules/traffic-shaping/backbone.nix;
+  # Not guaranteed by Bouygues: if it changes, the IPv4 tunnel drops and Babel
+  # falls back until this is updated.
+  mlh1PublicIPv4 = "176.130.47.161";
 in
 {
   imports = [
@@ -86,6 +89,17 @@ in
       ];
     };
 
+    networks."30-gre-fr-mlh1-v4" = {
+      matchConfig.Name = "gre_fr_mlh1_v4";
+      networkConfig.VRF = "vrf-inet";
+      # Two 1500-byte outer packets: 2 * (1500 - 20 IPv4) - 4 GRE.
+      linkConfig = {
+        MTUBytes = 2956;
+        Multicast = true;
+      };
+      addresses = [ { Address = "fe80::7:1/64"; } ];
+    };
+
     networks."30-upstream" = {
       matchConfig.PermanentMACAddress = "2a:b6:87:0a:47:fd";
       networkConfig.VRF = "vrf-inet";
@@ -153,7 +167,27 @@ in
       networkConfig.Tunnel = [
         "ip6tnl_fr_mlh1"
         "ip6tnl_de_dus1"
+        "gre_fr_mlh1_v4"
       ];
+    };
+
+    # Second tunnel to mlh1, over IPv4: 15 ms RTT where the IPv6 path between
+    # Webconex and AS5410 takes 65. mlh1 sits behind its Bbox's NAT, which passes
+    # GRE both ways with no port forwarded; the remote is that box's address.
+    netdevs."30-gre-fr-mlh1-v4" = {
+      netdevConfig = {
+        Kind = "gre";
+        Name = "gre_fr_mlh1_v4";
+        Description = "Backbone link to fr-mlh1 over IPv4";
+      };
+      tunnelConfig = {
+        Local = "94.176.160.189";
+        Remote = mlh1PublicIPv4;
+        # Not inherited: Babel sends with TTL 1, which would die at the first hop.
+        TTL = 64;
+        DiscoverPathMTU = false;
+        IgnoreDontFragment = true;
+      };
     };
 
     # fr-mrs1 sits behind its hoster's IPv4-only NAT: GRE cannot reach it, so
@@ -182,7 +216,10 @@ in
     };
 
     mssClamp = {
-      extraInterfaces = [ "wg_fr_mrs1" ];
+      extraInterfaces = [
+        "wg_fr_mrs1"
+        "gre_fr_mlh1_v4"
+      ];
       # 60 bytes of IPv4/UDP/WireGuard, plus the 20 kept below the 1440 MTU.
       encapsulationOverheadBytes = 80;
     };
@@ -238,6 +275,9 @@ in
     };
   };
 
+  # The tunnel must come up whichever end speaks first.
+  networking.firewall.extraInputRules = "ip saddr ${mlh1PublicIPv4} ip protocol gre accept";
+
   tiu.trafficShaping = trafficShaping.common // trafficShaping.hosts.fr-par1 // { enable = true; };
 
   # 2 GiB holds two full tables with ~500 MiB to spare, but a comin evaluation
@@ -283,8 +323,24 @@ in
       imperativeRtbh.enable = true;
       directInterface = "dummy";
       babelInterfaces = [
-        "gre_fr_mlh1"
-        "gre_de_dus1"
+        # Both ends must agree. Below the default 96 so that mrs1 and mlh1 meet in
+        # Paris. Fast hellos, here and on the dus1 links that take over, keep a
+        # failover to a few seconds, inside the 10 s after which BFD drops iBGP.
+        {
+          name = "gre_fr_mlh1_v4";
+          rxcost = 64;
+          helloInterval = "500 ms";
+          limit = 12;
+        }
+        # Last resort, behind the detour through dus1 (2 * 96): 65 ms RTT against 40.
+        {
+          name = "gre_fr_mlh1";
+          rxcost = 256;
+        }
+        {
+          name = "gre_de_dus1";
+          helloInterval = "1 s";
+        }
         "wg_fr_mrs1"
       ];
       iBgpPeers = [

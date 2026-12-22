@@ -205,7 +205,19 @@ in
         networkConfig.Tunnel = [
           "ip6tnl_de_dus1"
           "ip6tnl_fr_par1"
+          "gre_fr_par1_v4"
         ];
+      };
+
+      "30-gre-fr-par1-v4" = {
+        matchConfig.Name = "gre_fr_par1_v4";
+        networkConfig.VRF = "vrf-inet";
+        # Two 1500-byte outer packets: 2 * (1500 - 20 IPv4) - 4 GRE.
+        linkConfig = {
+          MTUBytes = 2956;
+          Multicast = true;
+        };
+        addresses = [ { Address = "fe80::7:2/64"; } ];
       };
 
       "30-peering" = {
@@ -276,6 +288,24 @@ in
         ];
       };
     };
+
+    # Second tunnel to par1, over IPv4 through the Bbox's NAT; see fr-par1.
+    netdevs."30-gre-fr-par1-v4" = {
+      netdevConfig = {
+        Kind = "gre";
+        Name = "gre_fr_par1_v4";
+        Description = "Backbone link to fr-par1 over IPv4";
+      };
+      tunnelConfig = {
+        Local = "10.66.86.17";
+        Remote = "94.176.160.189";
+        # Not inherited: Babel sends with TTL 1, which would die at the first hop.
+        TTL = 64;
+        DiscoverPathMTU = false;
+        IgnoreDontFragment = true;
+      };
+    };
+    mssClamp.extraInterfaces = [ "gre_fr_par1_v4" ];
 
     vlans = {
       "peer-tekitup" = {
@@ -376,8 +406,24 @@ in
       imperativeRtbh.enable = true;
       directInterface = "dummy";
       babelInterfaces = [
-        "gre_de_dus1"
-        "gre_fr_par1"
+        {
+          name = "gre_de_dus1";
+          helloInterval = "1 s";
+        }
+        # Both ends must agree. Below the default 96 so that mrs1 and mlh1 meet in
+        # Paris. Fast hellos, here and on the dus1 links that take over, keep a
+        # failover to a few seconds, inside the 10 s after which BFD drops iBGP.
+        {
+          name = "gre_fr_par1_v4";
+          rxcost = 64;
+          helloInterval = "500 ms";
+          limit = 12;
+        }
+        # Last resort, behind the detour through dus1 (2 * 96): 65 ms RTT against 40.
+        {
+          name = "gre_fr_par1";
+          rxcost = 256;
+        }
       ];
       iBgpPeers = [
         {
