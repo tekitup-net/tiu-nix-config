@@ -40,6 +40,28 @@ let
       }
     ) networks;
 
+  # networkd probes IPv4 link-local addresses for duplicates by default, and takes
+  # them off the link for seconds while it does: each networkd restart reset the
+  # clients' IPv4 BGP sessions. Their /30s have a single peer.
+  skipLinkLocalProbe = lib.mapAttrs (
+    _: network:
+    network
+    // lib.optionalAttrs (network ? addresses) {
+      addresses = map (
+        entry:
+        lib.optionalAttrs (lib.hasPrefix "169.254." (entry.Address or "")) {
+          DuplicateAddressDetection = "none";
+        }
+        // entry
+      ) network.addresses;
+    }
+  );
+
+  # Peers we cannot dial (behind a NAT): only their own packets tell us where they are.
+  hasRoamingWireguardPeer = lib.any (
+    netdev: lib.any (peer: !(peer ? Endpoint)) (netdev.wireguardPeers or [ ])
+  ) (lib.attrValues cfg.netdevs);
+
   generatedInterfaceNetworks = lib.mapAttrs' (
     name: _:
     lib.nameValuePair "40-${name}" {
@@ -825,11 +847,48 @@ in
       '';
     };
 
+    # networkd replaces the WireGuard peers when it restarts, which forgets where a
+    # roaming one is: the tunnel stayed silent for 15 s, until that peer redialled.
+    systemd.services.wireguard-endpoints = lib.mkIf hasRoamingWireguardPeer {
+      description = "Keep the learned WireGuard endpoints across networkd restarts";
+      wantedBy = [
+        "multi-user.target"
+        "systemd-networkd.service"
+      ];
+      partOf = [ "systemd-networkd.service" ];
+      after = [ "systemd-networkd.service" ];
+      path = [ pkgs.wireguard-tools ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        RuntimeDirectory = "wireguard-endpoints";
+        RuntimeDirectoryMode = "0700";
+        RuntimeDirectoryPreserve = true;
+      };
+      preStop = "wg show all endpoints > /run/wireguard-endpoints/saved";
+      # networkd gives no signal once it has set the peers, hence the 5 seconds.
+      script = ''
+        [ -s /run/wireguard-endpoints/saved ] || exit 0
+        for _ in {1..25}; do
+          while read -r dev peer endpoint; do
+            [ "$endpoint" != "(none)" ] || continue
+            if wg show "$dev" endpoints | grep -qF "$peer"$'\t(none)'; then
+              wg set "$dev" peer "$peer" endpoint "$endpoint" || :
+            fi
+          done < /run/wireguard-endpoints/saved
+          sleep 0.2
+        done
+      '';
+    };
+
     systemd.network = {
       networks = lib.mkMerge [
         (acceptDegradedAsOnline (
           disableIPv4ReversePathFilter (
-            generatedVrfNetworks // generatedDummyNetworks // generatedBackboneLinkNetworks // cfg.networks
+            generatedVrfNetworks
+            // generatedDummyNetworks
+            // generatedBackboneLinkNetworks
+            // skipLinkLocalProbe cfg.networks
           )
         ))
         (acceptDegradedAsOnline generatedInterfaceNetworks)

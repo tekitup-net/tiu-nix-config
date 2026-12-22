@@ -77,6 +77,10 @@
               networkFabricModule = self.nixosModules."network-fabric";
               birdModule = self.nixosModules.bird;
             };
+            networkd-restart = import ./nixos-tests/networkd-restart.nix {
+              inherit pkgs;
+              networkFabricModule = self.nixosModules."network-fabric";
+            };
             bird-filters = import ./nixos-tests/bird-filters.nix {
               inherit pkgs;
               birdModule = self.nixosModules.bird;
