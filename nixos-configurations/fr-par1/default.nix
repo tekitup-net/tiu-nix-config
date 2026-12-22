@@ -368,14 +368,13 @@ in
           # Full table ~1.08M (2026-12): the limit only catches a leak or a
           # deaggregation storm. Raise it before the table gets near it.
           receiveLimit = 1500000;
-          # Backup to Servperso while Webconex is new: a longer path keeps
-          # inbound on dus1. Outbound needs a preference below iBGP (80): BIRD
-          # compares it before LOCAL_PREF, so at the eBGP default (150) par1 sent
-          # its own traffic out through Webconex despite the LOCAL_PREF of 50.
+          # Main IPv4 exit for par1, mlh1 and mrs1: 1-2 ms to the big networks where the
+          # detour through dus1 took 20 (2026-12-22). 1 Gbit/s, unmetered, not
+          # guaranteed. Inbound still favours dus1: the longer path below. The
+          # LOCAL_PREF only ranks it after dus1 where preference does not decide.
           # The tunnel underlay is unaffected: /128 routes and table 200 pin it.
           exportPrepend = 2;
           importLocalPref = 50;
-          preference = 70;
           local = "94.176.160.189";
           neighbor = "94.176.160.190";
           external = true;
@@ -389,6 +388,8 @@ in
           receiveLimit = 500000;
           exportPrepend = 2;
           importLocalPref = 50;
+          # Unlike IPv4, no better than dus1 as an exit (quad9 31 ms against 5): a
+          # preference below iBGP (80), which BIRD compares before LOCAL_PREF.
           preference = 70;
           local = "2a0c:b641:14f:ffff:176:160:190:11";
           neighbor = "2a0c:b641:14f:ffff:176:160:190:3";
