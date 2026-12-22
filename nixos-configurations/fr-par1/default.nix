@@ -321,7 +321,11 @@ in
       includeLocixFilters = false;
       vrf = "vrf-inet";
       kernelTable = 100;
-      kernelScanTime = 200;
+      # Once a day: scanning 1.4M routes keeps BIRD from sending hellos for 5 s, and
+      # mlh1 drops the tunnel (2026-12-22). BIRD still pushes each change at once.
+      # Changing it live flushes the kernel table (or, with `persist`, freezes BIRD
+      # for minutes): disable the full-table and iBGP sessions first.
+      kernelScanTime = 86400;
       # Matches dus1 and mlh1: both multihop timers must agree, and the session
       # to mlh1 rides the same residential line that made 1.5 s too tight.
       bfd.multihop = {
