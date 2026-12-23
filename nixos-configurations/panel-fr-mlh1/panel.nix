@@ -25,10 +25,20 @@ in
       PVE_POOL = "customers";
       INITIAL_ADMIN_EMAIL = "noc@tekitup.net";
       INITIAL_ADMIN_REQUIRE_2FA = "true";
+      # The students sign in with the Microsoft application that Proxmox uses, from the
+      # directory of Epitech only. Microsoft does not say that an address is verified: the
+      # directory and the domain below are what makes it safe.
+      OIDC_ENABLED = "true";
+      OIDC_PORTALS = "customer";
+      OIDC_ISSUER = "https://login.microsoftonline.com/901cb4ca-b862-4029-9306-e5cd0f6d9f86/v2.0";
+      OIDC_CLIENT_ID = "8bcc9da8-98cb-4c63-82f7-d60f5f496831";
+      OIDC_BUTTON_LABEL = "Sign in with Microsoft";
+      OIDC_ALLOWED_DOMAINS = "epitech.eu";
+      OIDC_REQUIRE_VERIFIED_EMAIL = "false";
     };
     serviceConfig = {
       ExecStart = "${pkgs.callPackage ./package.nix { }}/bin/pve-panel";
-      # JWT_SECRET, PVE_TOKEN_SECRET and INITIAL_ADMIN_PASSWORD.
+      # JWT_SECRET, PVE_TOKEN_SECRET, INITIAL_ADMIN_PASSWORD and OIDC_CLIENT_SECRET.
       EnvironmentFile = config.sops.secrets."panel.env".path;
       User = "pve-panel";
       StateDirectory = "pve-panel";
