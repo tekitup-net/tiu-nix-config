@@ -1,6 +1,5 @@
-diff -ruN a/src/db.js b/src/db.js
---- a/src/db.js	2026-12-23 22:48:10.380804451 +0100
-+++ b/src/db.js	2026-12-23 23:08:16.372676262 +0100
+--- a/src/db.js
++++ b/src/db.js
 @@ -139,6 +139,10 @@
  
  // Deleting a customer is a background job (servers, VPN, network, then the account)
@@ -12,10 +11,9 @@ diff -ruN a/src/db.js b/src/db.js
  addColumn('users', 'deletion_error', 'TEXT');
  
  // Proxmox OS type of each server (e.g. "win11", "l26"), remembered so lists and
-diff -ruN a/src/routes/vms.js b/src/routes/vms.js
---- a/src/routes/vms.js	2026-12-23 22:48:10.381342022 +0100
-+++ b/src/routes/vms.js	2026-12-23 23:08:16.372908489 +0100
-@@ -25,6 +25,24 @@
+--- a/src/routes/vms.js
++++ b/src/routes/vms.js
+@@ -25,6 +25,28 @@
  );
  const findTask = db.prepare('SELECT * FROM tasks WHERE upid = ? AND user_id = ?');
  
@@ -31,16 +29,20 @@ diff -ruN a/src/routes/vms.js b/src/routes/vms.js
 +  properties: { system: { type: 'string', enum: Object.keys(SYSTEMS) } },
 +};
 +
-+/** The fixed addresses of a server, IPv6 first: known without the guest agent. */
-+function fixedIps(ipconfig) {
-+  const ips = ['ip6', 'ip'].map((k) => new RegExp(`(?:^|,)${k}=([0-9a-f.:]+)/`, 'i').exec(ipconfig ?? '')?.[1]);
++/**
++ * The fixed addresses of a server, IPv6 first: known without the guest agent.
++ * The tag ip-191.96.88.80 gives the public IPv4 that the firewall sends to it.
++ */
++function fixedIps({ ipconfig0, tags }) {
++  const [ip6, ip] = ['ip6', 'ip'].map((k) => new RegExp(`(?:^|,)${k}=([0-9a-f.:]+)/`, 'i').exec(ipconfig0 ?? '')?.[1]);
++  const ips = [ip6, /(?:^|[;, ])ip-(\d+(?:\.\d+){3})(?=[;, ]|$)/.exec(tags ?? '')?.[1], ip];
 +  return ips.some(Boolean) ? ips.filter(Boolean) : null;
 +}
 +
  const POWER_ACTIONS = {
    qemu: ['start', 'shutdown', 'reboot', 'stop'],
    lxc: ['start', 'shutdown', 'reboot', 'stop'],
-@@ -51,8 +69,8 @@
+@@ -51,8 +73,8 @@
    if (!Number.isInteger(vmid) || vmid < 100) throw notFound();
    const row = ownedByUser.get(vmid, req.account.id);
    if (!row) throw notFound();
@@ -51,7 +53,7 @@ diff -ruN a/src/routes/vms.js b/src/routes/vms.js
        ? 'This server is still being set up'
        : row.state === 'deleting' ? 'This server is being deleted' : 'This server could not be set up');
      err.statusCode = 409;
-@@ -105,9 +123,9 @@
+@@ -105,9 +127,9 @@
      os: osOf(row, guest?.ostype),
      vmid: row.vmid,
      type: row.type,
@@ -63,7 +65,7 @@ diff -ruN a/src/routes/vms.js b/src/routes/vms.js
      deletable: !!row.created_by_customer,
      reinstallable: !!row.created_by_customer,
      expiry: expiryInfo(row, expirySettings()),
-@@ -169,7 +187,9 @@
+@@ -169,7 +191,9 @@
      // Version number only; commit, build date and update status stay admin-only.
      const panelVersion = config.showVersionToCustomers ? versionInfo.version : null;
      const backups = backupsAvailableFor(a.id);
@@ -74,7 +76,7 @@ diff -ruN a/src/routes/vms.js b/src/routes/vms.js
      return {
        canCreate: true,
        limits: limitsOf(a),
-@@ -183,6 +203,25 @@
+@@ -183,6 +207,25 @@
      };
    });
  
@@ -100,19 +102,18 @@ diff -ruN a/src/routes/vms.js b/src/routes/vms.js
    app.get('/api/templates', async (req, reply) => {
      if (!req.account.can_create) return reply.code(403).send({ error: 'Creating servers is not enabled for your account' });
      return offeredTemplates();
-@@ -461,7 +500,8 @@
+@@ -461,7 +504,8 @@
        memoryMb: status.status === 'running' && status.maxmem ? Math.round(status.maxmem / 2 ** 20) : (Number(cfg.memory) || null),
        cores: status.status === 'running' && status.cpus ? status.cpus : (Number(cfg.cores) || 1) * (Number(cfg.sockets) || 1),
        ipconfig: cfg.ipconfig0 ?? cfg.net0 ?? null,
 -      ips,
-+      ips: fixedIps(cfg.ipconfig0) ?? ips,
++      ips: fixedIps(cfg) ?? ips,
 +      systems: SYSTEMS,
        pendingSize,
        resizable: !!row.created_by_customer,
        netin: status.netin ?? 0,
-diff -ruN a/web/customer/app.js b/web/customer/app.js
---- a/web/customer/app.js	2026-12-23 22:48:10.385246144 +0100
-+++ b/web/customer/app.js	2026-12-23 23:08:16.373661675 +0100
+--- a/web/customer/app.js
++++ b/web/customer/app.js
 @@ -217,6 +217,8 @@
      ? `${n} server${n === 1 ? '' : 's'}, ${running} running.`
      : state.account.canCreate

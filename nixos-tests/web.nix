@@ -264,6 +264,19 @@ pkgs.testers.runNixOSTest {
     upgrade = "-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='"
     assert "RFB 003.008" in stranger.succeed(f"curl -sk --http1.1 -m 5 -N -b /tmp/bob {to} {upgrade} {site}/api/console/{session} | tr -d '\\0' || true")
 
+    # A VM with a serial port gets a text terminal, and the panel keeps the ticket for itself.
+    # Its public IPv4 comes from its tag.
+    config = "-H 'Authorization: PVEAPIToken=panel@pve!panel=x' -d vga=serial0 -d 'tags=web;ip-191.96.88.80' --data-urlencode ipconfig0=ip=10.40.20.2/24,gw=10.40.20.254,ip6=2001:db8::102/64"
+    panel.succeed(f"curl -sf -X PUT {config} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/102/config")
+    code, text = call(stranger, "bob", "GET", f"{site}/api/vms/102", options=to)
+    assert code == 200 and json.loads(text)["ips"] == ["2001:db8::102", "191.96.88.80", "10.40.20.2"], text
+    code, text = call(stranger, "bob", "POST", f"{site}/api/vms/102/console", options=to)
+    assert code == 200 and json.loads(text)["terminal"] and "PVEVNC" not in text, text
+    session = json.loads(text)["session"]
+    assert "OK" in stranger.succeed(f"curl -sk --http1.1 -m 5 -N -b /tmp/bob {to} {upgrade} {site}/api/console/{session} | tr -d '\\0' || true")
+    for file in ("xterm.mjs", "xterm.css"):
+        assert call(stranger, "nobody", "GET", f"{site}/xterm/{file}", options=f"{to} -o /dev/null")[0] == 200, file
+
     # Changing the announced address does not give more tries.
     wrong = {"email": "bob@example.org", "password": "wrong"}
     codes = [call(stranger, "thief", "POST", f"{site}/api/auth/login", wrong, f"{to} -H 'X-Forwarded-For: 203.0.113.{i}'")[0] for i in range(12)]
