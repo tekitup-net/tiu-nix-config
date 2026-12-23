@@ -69,6 +69,7 @@
           "peer_fr_mlh1"
           "opnsense_wan"
           "vm_191_126"
+          "vm_191_67"
         ];
       };
 
@@ -97,6 +98,33 @@
             Destination = "191.96.88.126/32";
             Gateway = "191.96.88.126";
             GatewayOnLink = true;
+            # Without it, changing the address above drops this route for good:
+            # .126 was cut from 2026-12-22 to 2026-12-23.
+            PreferredSource = "169.254.1.9";
+          }
+        ];
+      };
+
+      "30-vm-191-67" = {
+        matchConfig.Name = "vm_191_67";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
+        addresses = [
+          { Address = "169.254.1.13/32"; }
+          { Address = "fe80::202:1/64"; }
+        ];
+        routes = [
+          {
+            Destination = "191.96.88.67/32";
+            Gateway = "191.96.88.67";
+            GatewayOnLink = true;
+            PreferredSource = "169.254.1.13";
+          }
+          {
+            Destination = "2a0c:b641:891:202::/64";
+            Gateway = "fe80::202:2";
           }
         ];
       };
@@ -136,6 +164,10 @@
       "vm-191-126" = {
         name = "vm_191_126";
         id = 201;
+      };
+      "vm-191-67" = {
+        name = "vm_191_67";
+        id = 202;
       };
     };
   };
