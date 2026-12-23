@@ -6,7 +6,7 @@ let
   certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=tekitup.net \
-      -addext subjectAltName=DNS:tekitup.net,DNS:geofeed.tekitup.net \
+      -addext subjectAltName=DNS:tekitup.net,DNS:geofeed.tekitup.net,DNS:panel.tekitup.net \
       -addext keyUsage=critical,digitalSignature,keyCertSign \
       -keyout $out/key.pem -out $out/cert.pem
   '';
@@ -89,6 +89,7 @@ pkgs.testers.runNixOSTest {
           "191.96.88.64/24"
           "191.96.88.65/24"
           "191.96.88.68/24"
+          "191.96.88.69/24"
           "191.96.88.126/24"
           "1.1.1.1/32"
           "2a0c:b641:890:ffff::1/64"
@@ -97,6 +98,7 @@ pkgs.testers.runNixOSTest {
           "2a0c:b641:890:ffff::4/64"
           "2a0c:b641:891:ffff::1/64"
           "2a0c:b641:891:203::2/64"
+          "2a0c:b641:891:204::2/64"
           "2606:4700:4700::1111/128"
         ];
         routes = [ { Destination = "2a0c:b641:891:202::/64"; } ];
@@ -144,6 +146,7 @@ pkgs.testers.runNixOSTest {
           "tekitup.net"
           "geofeed.tekitup.net"
         ];
+        networking.hosts."191.96.88.69" = [ "panel.tekitup.net" ];
         security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
         systemd.network.networks."10-eth1" = {
           matchConfig.Name = "eth1";
@@ -226,6 +229,17 @@ pkgs.testers.runNixOSTest {
     assert posts.count("RED **Smolder**") == 1 and posts.count("RED") == posts.count("GREEN") == 7, posts
     # With the website down, the rest was not worth more than Discord.
     assert rings() == [], rings()
+
+    # The panel does not ring: the VMs of the students keep running without it.
+    world.succeed("ip addr del 191.96.88.69/24 dev eth1; ip addr del 2a0c:b641:891:204::2/64 dev eth1")
+    wait("RED **https://panel.tekitup.net/healthz**: not answering")
+    wait("RED **panel-fr-mlh1 (IPv6)**: not answering ping")
+    world.wait_until_succeeds("grep -q 'key2 None .*roblem' /tmp/rings", timeout=60)
+    world.succeed("ip addr add 191.96.88.69/24 dev eth1; ip addr add 2a0c:b641:891:204::2/64 dev eth1")
+    wait("GREEN **https://panel.tekitup.net/healthz**")
+    wait("GREEN **panel-fr-mlh1 (IPv6)**")
+    rung = rings()
+    assert all(" None " in ring and "roblem" in ring for ring in rung), rung
 
     # A router that only lost IPv4 is a plain notification.
     world.succeed("ip addr del 191.96.88.3/24 dev eth1")

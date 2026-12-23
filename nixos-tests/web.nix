@@ -152,6 +152,7 @@ pkgs.testers.runNixOSTest {
       systemd.services.pve-panel.environment = {
         PVE_URL = lib.mkForce "http://127.0.0.1:8006";
         INITIAL_ADMIN_REQUIRE_2FA = lib.mkForce "false";
+        PASSWORD_LOGIN_CUSTOMER = lib.mkForce "true"; # there is no Microsoft here
       };
       # The panel's own fake Proxmox: VM 101 is stopped, VM 102 is running.
       systemd.services.proxmox = {

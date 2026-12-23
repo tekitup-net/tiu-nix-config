@@ -44,10 +44,12 @@ HOSTS = {
     "Smolder": "191.96.88.126",
     "web-fr-mlh1 (IPv4)": "191.96.88.68",
     "web-fr-mlh1 (IPv6)": "2a0c:b641:891:203::2",
+    "panel-fr-mlh1 (IPv4)": "191.96.88.69",
+    "panel-fr-mlh1 (IPv6)": "2a0c:b641:891:204::2",
     "Internet IPv4 (1.1.1.1)": "1.1.1.1",
     "Internet IPv6 (Cloudflare)": "2606:4700:4700::1111",
 }
-SITES = ["https://tekitup.net/", "https://geofeed.tekitup.net/geofeed.txt"]
+SITES = ["https://tekitup.net/", "https://geofeed.tekitup.net/geofeed.txt", "https://panel.tekitup.net/healthz"]
 BIRD_ROUTERS = ["fr-par1", "de-dus1", "fr-mlh1", "fr-mrs1"]
 INTERNET = ["Internet IPv4 (1.1.1.1)", "Internet IPv6 (Cloudflare)"]
 # What rings: {name: (bad rounds before it does, what must all be bad)}.

@@ -35,6 +35,7 @@ in
       OIDC_BUTTON_LABEL = "Sign in with Microsoft";
       OIDC_ALLOWED_DOMAINS = "epitech.eu";
       OIDC_REQUIRE_VERIFIED_EMAIL = "false";
+      PASSWORD_LOGIN_CUSTOMER = "false";
     };
     serviceConfig = {
       ExecStart = "${pkgs.callPackage ./package.nix { }}/bin/pve-panel";
