@@ -94,6 +94,7 @@
           fr-mrs1 = import ./disko-configurations/fr-mrs1.nix { };
           fr-par1 = import ./disko-configurations/fr-par1.nix { };
           router-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
+          noc-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };
