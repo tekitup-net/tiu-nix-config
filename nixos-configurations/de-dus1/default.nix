@@ -14,7 +14,14 @@ in
     inputs.self.nixosModules."network-fabric"
     inputs.self.nixosModules."traffic-shaping"
     inputs.self.nixosModules.bird
+    ../noc-fr-mlh1/alerts.nix
   ];
+
+  tiu.alerts.onlyMulhouse = true;
+  sops.secrets.bark_keys = {
+    sopsFile = ../../secrets/de-dus1/alerts.yaml;
+    restartUnits = [ "alerts.service" ];
+  };
 
   tiu.commonHost = {
     hostName = "de-dus1";

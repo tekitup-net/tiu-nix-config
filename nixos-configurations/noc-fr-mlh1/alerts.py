@@ -1,4 +1,7 @@
-"""Tell Discord when a router, a BGP session, a link or the website goes down, and when it is back."""
+"""Tell Discord when a router, a BGP session, a link or the website goes down, and when it is back.
+
+The worst of it also rings iPhones, through Bark. The NOC runs this, and de-dus1 runs the part
+that watches Mulhouse from outside (--watch-mulhouse)."""
 
 import json
 import os
@@ -17,6 +20,8 @@ INTERVAL = float(os.environ.get("INTERVAL", 60))
 ROUNDS = 3  # bad rounds in a row before an alert: skips short blips
 BUSY = 0.8  # share of the capacity
 RED, GREEN = 0xD92D20, 0x079455
+
+BARK = os.environ.get("BARK", "https://api.day.app/push")
 
 HOSTS = {
     "fr-par1 (IPv4)": "191.96.88.3",
@@ -38,6 +43,17 @@ HOSTS = {
 }
 SITES = ["https://tekitup.net/", "https://geofeed.tekitup.net/geofeed.txt"]
 BIRD_ROUTERS = ["fr-par1", "de-dus1", "fr-mlh1", "fr-mrs1"]
+INTERNET = ["Internet IPv4 (1.1.1.1)", "Internet IPv6 (Cloudflare)"]
+# What rings: {name: (bad rounds before it does, what must all be bad)}.
+ALARMS = {
+    **{router: (ROUNDS, [f"{router} (IPv4)", f"{router} (IPv6)"]) for router in [*BIRD_ROUTERS, "router-fr-mlh1"]},
+    "OPNsense": (10, ["OPNsense"]),
+    "tekitup.net": (10, ["https://tekitup.net/"]),
+}
+# Seen from de-dus1: fr-mlh1, router-fr-mlh1 and the NOC.
+NOC = "191.96.88.67"
+MULHOUSE = ["191.96.88.2", "191.96.88.64", NOC]
+ELSEWHERE = ["1.1.1.1", "9.9.9.9"]
 IGNORED_SESSIONS = {"BGP_IXFABRIC_RS1_V6"}  # idle since 2026-12-16
 SESSION = re.compile(r"^(\w+) +BGP +\S+ +(\w+) ", re.M)
 
@@ -45,9 +61,14 @@ SESSION = re.compile(r"^(\w+) +BGP +\S+ +(\w+) ", re.M)
 # Each check returns {what is watched: True if fine, False if not, None if unknown}.
 
 
+def ping(addresses):
+    """The addresses that answer."""
+    result = subprocess.run(["fping", "-r2", "-t1000", *addresses], capture_output=True, text=True)
+    return {line.split()[0] for line in result.stdout.splitlines() if line.endswith("is alive")}
+
+
 def check_hosts():
-    result = subprocess.run(["fping", "-r2", "-t1000", *HOSTS.values()], capture_output=True, text=True)
-    alive = {line.split()[0] for line in result.stdout.splitlines() if line.endswith("is alive")}
+    alive = ping(HOSTS.values())
     return {f"{name}: not answering ping": address in alive for name, address in HOSTS.items()}
 
 
@@ -84,38 +105,56 @@ def check_links(before, after):
     return checks
 
 
+def check_alarms(checks):
+    """Unknown while the NOC itself has no Internet: everything looks down, and de-dus1 rings for that."""
+    fine = {problem.partition(": ")[0]: state for problem, state in checks.items()}
+    online = any(fine[name] for name in INTERNET)
+    return {alarm: any(fine[name] for name in names) if online else None for alarm, (_, names) in ALARMS.items()}
+
+
+def check_mulhouse(alive):
+    """Unknown while de-dus1 itself has no Internet: the NOC rings for that."""
+    online, mulhouse = any(a in alive for a in ELSEWHERE), any(a in alive for a in MULHOUSE)
+    return {"Mulhouse": mulhouse if online else None, "The NOC": NOC in alive if online and mulhouse else None}
+
+
 class Tracker:
-    """Turns rounds of checks into (colour, line), one when a problem lasts and one when it ends."""
+    """Turns rounds of checks into (problem, None) when one lasts, (problem, minutes it lasted) when it ends."""
 
     # shortcut: kept in memory, so a restart repeats the alerts of what is still down
     # and forgets what recovered meanwhile; store it in a file if that becomes a nuisance.
-    def __init__(self):
+    def __init__(self, patience={}):
+        self.patience = patience  # problem: bad rounds before it counts, if not ROUNDS
         self.bad = {}  # problem: (bad rounds in a row, time of the first)
 
     def update(self, checks, now):
-        lines = []
+        events = []
         for problem, fine in checks.items():
             if fine is None:
                 continue
-            what, _, state = problem.partition(": ")
-            line = f"**{what}**: {state}"
+            needed = self.patience.get(problem, ROUNDS)
             rounds, since = self.bad.get(problem, (0, now))
             if fine:
-                if rounds >= ROUNDS:
-                    lines.append((GREEN, f"{line} (lasted {(now - since) / 60:.0f} min)"))
+                if rounds >= needed:
+                    events.append((problem, (now - since) / 60))
                 self.bad.pop(problem, None)
             else:
                 self.bad[problem] = (rounds + 1, since)
-                if rounds + 1 == ROUNDS:
-                    lines.append((RED, line))
-        return lines
+                if rounds + 1 == needed:
+                    events.append((problem, None))
+        return events
 
 
-def embeds(lines, now, size=25):
+def embeds(events, now, size=25):
     """One red and one green embed for the round, more if Discord's 4096 characters could be passed."""
-    found = []
-    for color, one, many in ((RED, "Problem", "problems"), (GREEN, "Recovered", "recovered")):
-        mine = [line for its_color, line in lines if its_color == color]
+    broken, recovered, found = [], [], []
+    for problem, minutes in events:
+        what, _, state = problem.partition(": ")
+        if minutes is None:
+            broken.append(f"**{what}**: {state}")
+        else:
+            recovered.append(f"**{what}**: {state} (lasted {minutes:.0f} min)")
+    for color, one, many, mine in ((RED, "Problem", "problems", broken), (GREEN, "Recovered", "recovered", recovered)):
         for i in range(0, len(mine), size):
             found.append({
                 "title": one if len(mine) == 1 else f"{len(mine)} {many}",
@@ -127,31 +166,84 @@ def embeds(lines, now, size=25):
     return found
 
 
-def send(webhook, embed):
-    body = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
+def post(url, content):
     headers = {"Content-Type": "application/json", "User-Agent": "noc-alerts"}
-    with urllib.request.urlopen(urllib.request.Request(webhook, body, headers), timeout=10):
+    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(content).encode(), headers), timeout=10):
         pass
+
+
+def failed(service, error):
+    # Not the error itself: it could hold the webhook or a key, which are secrets.
+    print(f"{service}: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
 
 
 def flush(webhook, waiting):
     """Send what is waiting; keep it for the next round if Discord cannot be reached."""
     while waiting:
         try:
-            send(webhook, waiting[0])
-        except OSError as error:
-            # Not the error itself: it could hold the webhook, which is a secret.
-            print(f"Discord: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
+            post(webhook, {"embeds": [waiting[0]], "allowed_mentions": {"parse": []}})
+        except (OSError, HTTPException) as error:
+            failed("Discord", error)
             return
         del waiting[0]
+
+
+class Phones:
+    """Rings iPhones through Bark. The keys are secrets: who knows one can ring that iPhone."""
+
+    # shortcut: kept in memory, so after a restart nothing says that what rang before is back.
+    def __init__(self, keys):
+        self.keys = keys
+        self.waiting = {}  # (alarm, key): minutes it lasted, None if it is still on
+
+    def update(self, events):
+        for alarm, minutes in events:
+            for key in self.keys:
+                if minutes is not None and self.waiting.get((alarm, key), 0) is None:
+                    del self.waiting[alarm, key]  # over before it could ring
+                else:
+                    self.waiting[alarm, key] = minutes
+        for (alarm, key), minutes in list(self.waiting.items()):
+            if minutes is None:
+                # No sound given: each phone plays the one chosen in its app, for 30 seconds.
+                push = {"title": f"{alarm} is down", "body": "Details are on Discord.", "level": "critical", "volume": "10", "call": "1"}
+            else:
+                push = {"title": f"{alarm} is back", "body": f"It was down for {minutes:.0f} min."}
+            try:
+                post(BARK, {"device_key": key, "group": "NOC", **push})
+            except (OSError, HTTPException) as error:
+                failed("Bark", error)
+                code = getattr(error, "code", None)
+                if code is None:
+                    return  # Bark cannot be reached: the next round tries again
+                if code != 400:
+                    continue
+                # 400: Bark does not know this key, trying again is useless.
+            del self.waiting[alarm, key]
 
 
 def self_test():
     tracker = Tracker()
     rounds = [True, False, False, True, False, None, False, False, False, True, True]
     got = [tracker.update({"x: down": fine}, minute * 60) for minute, fine in enumerate(rounds)]
-    assert got == [[]] * 7 + [[(RED, "**x**: down")], [], [(GREEN, "**x**: down (lasted 5 min)")], []], got
+    assert got == [[]] * 7 + [[("x: down", None)], [], [("x: down", 5)], []], got
     assert tracker.update({"y": False}, 0) == [] and tracker.update({}, 60) == []
+
+    slow = Tracker({"z": 5})
+    assert [slow.update({"z": False}, 0) for _ in range(6)] == [[]] * 4 + [[("z", None)], []]
+
+    fine = {f"{name}: not answering ping": True for name in HOSTS} | {f"{url}: not answering": True for url in SITES}
+    assert set(check_alarms(fine).values()) == {True}
+    half = fine | {"fr-par1 (IPv4): not answering ping": False}
+    assert set(check_alarms(half).values()) == {True}
+    assert check_alarms(half | {"fr-par1 (IPv6): not answering ping": False})["fr-par1"] is False
+    assert set(check_alarms(dict.fromkeys(fine, False)).values()) == {None}
+
+    everyone = {*ELSEWHERE, *MULHOUSE}
+    assert check_mulhouse(everyone) == {"Mulhouse": True, "The NOC": True}
+    assert check_mulhouse(everyone - {NOC}) == {"Mulhouse": True, "The NOC": False}
+    assert check_mulhouse({"9.9.9.9"}) == {"Mulhouse": False, "The NOC": None}
+    assert check_mulhouse(set()) == {"Mulhouse": None, "The NOC": None}
 
     text = (
         "Name       Proto      Table      State  Since         Info\n"
@@ -174,19 +266,36 @@ def self_test():
     assert got["Link fr-par1 – Webconex (ens18): over 80% of its capacity"] is False
     assert got["Link fr-par1 – fr-mlh1 (GRE over IPv4): down, traffic is on the backup"] is False
 
-    got = embeds([(RED, "a"), (GREEN, "b"), (RED, "c")], 0)
-    assert [(e["title"], e["description"], e["color"]) for e in got] == [("2 problems", "a\nc", RED), ("Recovered", "b", GREEN)], got
+    got = embeds([("a: x", None), ("b: x", 2), ("c: x", None)], 0)
+    assert [(e["title"], e["description"], e["color"]) for e in got] == [
+        ("2 problems", "**a**: x\n**c**: x", RED),
+        ("Recovered", "**b**: x (lasted 2 min)", GREEN),
+    ], got
     assert got[0]["timestamp"] == "1970-01-01T00:00:00+00:00"
-    everything = [(RED, f"**{problem}** (lasted 99999 min)") for problem in check_links(nothing, nothing)] * 3
+    everything = [(problem, 99999) for problem in check_links(nothing, nothing)] * 3
     got = embeds(everything, 0)
     assert sum(e["description"].count("\n") + 1 for e in got) == len(everything)
     assert max(len(e["description"]) for e in got) <= 4096
 
 
-def main(webhook_file):
-    with open(webhook_file, encoding="utf-8") as file:
-        webhook = file.read().strip()
+def read(path):
+    with open(path, encoding="utf-8") as file:
+        return file.read().split()
+
+
+def watch_mulhouse(keys_file):
+    # The NOC gets the time to reboot.
+    tracker, phones = Tracker({"The NOC": 10}), Phones(read(keys_file))
+    while True:
+        started = time.monotonic()
+        phones.update(tracker.update(check_mulhouse(ping(ELSEWHERE + MULHOUSE)), time.time()))
+        time.sleep(max(1, INTERVAL - (time.monotonic() - started)))
+
+
+def main(webhook_file, keys_file):
+    [webhook] = read(webhook_file)
     tracker, waiting, before = Tracker(), [], None
+    alarms, phones = Tracker({alarm: rounds for alarm, (rounds, _) in ALARMS.items()}), Phones(read(keys_file))
     with ThreadPoolExecutor(10) as pool:
         while True:
             started = time.monotonic()
@@ -202,9 +311,15 @@ def main(webhook_file):
             waiting += embeds(tracker.update(checks, now), now)
             del waiting[:-200]
             flush(webhook, waiting)
+            phones.update(alarms.update(check_alarms(checks), now))
             before = after
             time.sleep(max(1, INTERVAL - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":
-    self_test() if sys.argv[1] == "--self-test" else main(sys.argv[1])
+    if sys.argv[1] == "--self-test":
+        self_test()
+    elif sys.argv[1] == "--watch-mulhouse":
+        watch_mulhouse(sys.argv[2])
+    else:
+        main(*sys.argv[1:])

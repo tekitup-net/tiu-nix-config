@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, lib, ... }:
 {
   imports = [
     inputs.self.diskoConfigurations.noc-fr-mlh1
@@ -16,10 +16,10 @@
     secretFile = ../../secrets/noc-fr-mlh1/secrets.yaml;
   };
 
-  sops.secrets.discord_webhook = {
+  sops.secrets = lib.genAttrs [ "discord_webhook" "bark_keys" ] (_: {
     sopsFile = ../../secrets/noc-fr-mlh1/alerts.yaml;
     restartUnits = [ "alerts.service" ];
-  };
+  });
 
   # Straight behind router-fr-mlh1, not behind OPNsense: its latency would show
   # up in every measurement.

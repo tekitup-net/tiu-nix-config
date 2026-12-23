@@ -1,5 +1,5 @@
 { pkgs }:
-# The alerts end to end: one node plays the routers, the Internet and Discord, and
+# The alerts end to end: one node plays the routers, the Internet, Discord and Bark, and
 # breaks things one after the other.
 let
   scripts = ../nixos-configurations/noc-fr-mlh1;
@@ -11,7 +11,7 @@ let
       -keyout $out/key.pem -out $out/cert.pem
   '';
   # Files in /tmp steer it: cut (silent interfaces), idle (BGP sessions that are down),
-  # nosite (the website answers an error), nodiscord (Discord refuses). It stores what "Discord" receives in /tmp/posts.
+  # nosite (the website answers an error), nodiscord (Discord refuses). It stores what "Discord" receives in /tmp/posts and what "Bark" does in /tmp/rings.
   fakes = pkgs.writeText "fakes.py" ''
     import json, os, ssl, sys, threading, time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,6 +46,13 @@ let
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/push":
+                push = json.loads(body)
+                if push["device_key"] == "wrong":
+                    return self.answer(400)
+                with open("/tmp/rings", "a") as file:
+                    file.write(f"{push['device_key']} {push.get('level')} {push['title']}\n")
+                return self.answer(200)
             if os.path.exists("/tmp/nodiscord"):
                 return self.answer(500)
             with open("/tmp/posts", "a") as file:
@@ -99,6 +106,32 @@ pkgs.testers.runNixOSTest {
         serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -B ${fakes}";
       };
     };
+    dus =
+      { lib, ... }:
+      {
+        imports = [ ../nixos-configurations/noc-fr-mlh1/alerts.nix ];
+        tiu.alerts.onlyMulhouse = true;
+        virtualisation.vlans = [ 1 ];
+        networking.useNetworkd = true;
+        networking.useDHCP = false;
+        systemd.network.networks."10-eth1" = {
+          matchConfig.Name = "eth1";
+          addresses = [ { Address = "191.96.88.10/24"; } ];
+          routes = [
+            {
+              Destination = "0.0.0.0/0";
+              Scope = "link";
+            }
+          ];
+        };
+        systemd.services.alerts = {
+          environment = {
+            INTERVAL = "2";
+            BARK = "http://191.96.88.1:9100/push";
+          };
+          wantedBy = lib.mkForce [ ];
+        };
+      };
     noc =
       { lib, ... }:
       {
@@ -126,7 +159,10 @@ pkgs.testers.runNixOSTest {
           ];
         };
         systemd.services.alerts = {
-          environment.INTERVAL = "2";
+          environment = {
+            INTERVAL = "2";
+            BARK = "http://191.96.88.1:9100/push";
+          };
           wantedBy = lib.mkForce [ ];
         };
       };
@@ -135,19 +171,35 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     start_all()
     noc.succeed("cd ${scripts} && ${pkgs.python3}/bin/python3 -B alerts.py --self-test")
-    noc.succeed("mkdir -p /run/secrets && echo http://191.96.88.1:9000/hook > /run/secrets/discord_webhook && chmod 600 /run/secrets/discord_webhook")
+    noc.succeed("mkdir -p /run/secrets && echo http://191.96.88.1:9000/hook > /run/secrets/discord_webhook && echo key1 wrong key2 > /run/secrets/bark_keys && chmod 600 /run/secrets/*")
     world.wait_for_open_port(9100)
     world.wait_for_open_port(443)
     for address in ("191.96.88.126", "1.1.1.1", "2606:4700:4700::1111", "2a0c:b641:891:ffff::1"):
         noc.wait_until_succeeds(f"ping -c1 -W1 {address}", timeout=60)
     noc.succeed("systemctl start alerts")
+    dus.succeed("mkdir -p /run/secrets && echo key1 > /run/secrets/bark_keys")
+    dus.wait_until_succeeds("ping -c1 -W1 191.96.88.67", timeout=60)
+    dus.succeed("systemctl start alerts")
 
     def wait(text):
         world.wait_until_succeeds(f"grep -qF '{text}' /tmp/posts", timeout=60)
 
+    def rings():
+        return world.succeed("cat /tmp/rings 2>/dev/null || true").splitlines()
+
+    def wait_ring(*expected):
+        """The next rings are these and no others."""
+        global rung
+        rung += expected
+        with world.nested(f"waiting for {expected}"):
+            retry(lambda _: len(rings()) >= len(rung), timeout_seconds=90)
+        assert rings() == rung, rings()
+
+    rung = []
+
     # All is well: silence.
     world.sleep(14)
-    world.fail("test -e /tmp/posts")
+    world.fail("test -e /tmp/posts || test -e /tmp/rings")
 
     world.succeed("ip addr del 191.96.88.126/24 dev eth1; echo BGP_Webconex_V4 > /tmp/idle; echo gre_fr_mlh1_v4 > /tmp/cut; touch /tmp/nosite")
     wait("RED **Smolder**: not answering ping")
@@ -170,7 +222,35 @@ pkgs.testers.runNixOSTest {
     print(posts)
     # One alert and one recovery each; the fake answers the same for the 4 BIRD routers.
     assert posts.count("RED **Smolder**") == 1 and posts.count("RED") == posts.count("GREEN") == 7, posts
+    # None of that is bad enough to ring, nor is a router that only lost IPv4.
+    world.succeed("ip addr del 191.96.88.3/24 dev eth1")
+    wait("RED **fr-par1 (IPv4)**")
+    world.sleep(6)
+    assert rings() == [], rings()
+    world.succeed("ip addr del 2a0c:b641:890:ffff::3/64 dev eth1")
+    wait_ring("key1 critical fr-par1 is down", "key2 critical fr-par1 is down")
+    world.succeed("ip addr add 191.96.88.3/24 dev eth1; ip addr add 2a0c:b641:890:ffff::3/64 dev eth1")
+    wait_ring("key1 None fr-par1 is back", "key2 None fr-par1 is back")
+
+    # Mulhouse is cut off: de-dus1 rings, the NOC sees everything down but stays quiet.
+    world.succeed("ip addr del 191.96.88.2/24 dev eth1; ip addr del 191.96.88.64/24 dev eth1")
+    noc.block()
+    wait_ring("key1 critical Mulhouse is down")
+    noc.unblock()
+    world.succeed("ip addr add 191.96.88.2/24 dev eth1; ip addr add 191.96.88.64/24 dev eth1")
+    wait_ring("key1 None Mulhouse is back")
+
+    # Only the NOC is down.
+    noc.block()
+    wait_ring("key1 critical The NOC is down")
+    noc.unblock()
+    wait_ring("key1 None The NOC is back")
+    world.sleep(8)
+    assert rings() == rung, rings()
+
+    journal = dus.succeed("journalctl -u alerts --no-pager")
+    assert "key1" not in journal and "Traceback" not in journal, journal
     journal = noc.succeed("journalctl -u alerts --no-pager")
-    assert "Discord: HTTPError 500" in journal and "/hook" not in journal and "Traceback" not in journal, journal
+    assert "Discord: HTTPError 500" in journal and "/hook" not in journal and "key1" not in journal and "Bark: HTTPError 400" in journal and "Traceback" not in journal, journal
   '';
 }

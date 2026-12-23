@@ -1,5 +1,11 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
+  onlyMulhouse = config.tiu.alerts.onlyMulhouse;
   # weathermap.py too: it knows the links and reads the counters.
   scripts = lib.fileset.toSource {
     root = ./.;
@@ -10,17 +16,24 @@ let
   };
 in
 {
-  # Alerts on Discord. What is watched is listed in alerts.py. If all of Mulhouse is cut
-  # off they only leave once it is back: something elsewhere must watch Mulhouse.
-  systemd.services.alerts = {
-    description = "Alert Discord about routers, BGP sessions, links and the website";
+  options.tiu.alerts.onlyMulhouse = lib.mkEnableOption "only watching Mulhouse, from outside, and ringing phones";
+
+  # Alerts on Discord, the worst also on iPhones through Bark. What is watched is listed in
+  # alerts.py. If all of Mulhouse is cut off the NOC can tell nobody: de-dus1 does.
+  config.systemd.services.alerts = {
+    description = "Alert about what is down";
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     path = [ pkgs.fping ];
     serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 ${scripts}/alerts.py %d/webhook";
-      LoadCredential = "webhook:/run/secrets/discord_webhook";
+      ExecStart = "${pkgs.python3}/bin/python3 ${scripts}/alerts.py ${
+        if onlyMulhouse then "--watch-mulhouse" else "%d/webhook"
+      } %d/keys";
+      LoadCredential = [
+        "keys:/run/secrets/bark_keys"
+      ]
+      ++ lib.optional (!onlyMulhouse) "webhook:/run/secrets/discord_webhook";
       DynamicUser = true;
       Restart = "always";
       RestartSec = 10;
