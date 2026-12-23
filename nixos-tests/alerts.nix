@@ -1,0 +1,150 @@
+{ pkgs }:
+# The alerts end to end: one node plays the routers, the Internet and Discord, and
+# breaks things one after the other.
+let
+  scripts = ../nixos-configurations/noc-fr-mlh1;
+  # Files in /tmp steer it: cut (silent interfaces), idle (BGP sessions that are down),
+  # nodiscord (Discord refuses). It stores what "Discord" receives in /tmp/posts.
+  fakes = pkgs.writeText "fakes.py" ''
+    import json, os, sys, threading, time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    sys.path.insert(0, "${scripts}")
+    import weathermap as w
+
+    names = {n for l in w.BACKBONE for n in l[4] + l[5]} | {n for l in w.EDGE + w.PORTS for n in l[4]}
+
+    def lines(path):
+        return open(path).read().split() if os.path.exists(path) else []
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self, code, text=""):
+            self.send_response(code)
+            self.end_headers()
+            self.wfile.write(text.encode())
+
+        def do_GET(self):
+            if self.path == "/metrics":
+                cut = lines("/tmp/cut")
+                self.answer(200, "".join(
+                    f'node_network_{way}_bytes_total{{device="{n}"}} {0 if n in cut else int(time.time() * 1000)}\n'
+                    for n in names for way in ("receive", "transmit")))
+            else:
+                idle = lines("/tmp/idle")
+                self.answer(200, "".join(
+                    f"{n} BGP --- {'start' if n in idle else 'up'} 2026-12-09 15:00:34 X\n"
+                    for n in ("BGP_Webconex_V4", "iBGP_fr_mrs1")))
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if os.path.exists("/tmp/nodiscord"):
+                return self.answer(500)
+            with open("/tmp/posts", "a") as file:
+                file.write(json.loads(body)["content"])
+            self.answer(204)
+
+    for port in (8000, 9000, 9100):
+        threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever).start()
+  '';
+in
+pkgs.testers.runNixOSTest {
+  name = "alerts";
+
+  nodes = {
+    world = {
+      virtualisation.vlans = [ 1 ];
+      networking.useNetworkd = true;
+      networking.useDHCP = false;
+      networking.firewall.enable = false;
+      systemd.network.networks."10-eth1" = {
+        matchConfig.Name = "eth1";
+        addresses = map (Address: { inherit Address; }) [
+          "191.96.88.1/24"
+          "191.96.88.2/24"
+          "191.96.88.3/24"
+          "191.96.88.4/24"
+          "191.96.88.64/24"
+          "191.96.88.65/24"
+          "191.96.88.126/24"
+          "1.1.1.1/32"
+          "2a0c:b641:890:ffff::1/64"
+          "2a0c:b641:890:ffff::2/64"
+          "2a0c:b641:890:ffff::3/64"
+          "2a0c:b641:890:ffff::4/64"
+          "2a0c:b641:891:ffff::1/64"
+          "2606:4700:4700::1111/128"
+        ];
+        routes = [ { Destination = "2a0c:b641:891:202::/64"; } ];
+      };
+      systemd.services.fakes = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -B ${fakes}";
+      };
+    };
+    noc =
+      { lib, ... }:
+      {
+        imports = [ ../nixos-configurations/noc-fr-mlh1/alerts.nix ];
+        virtualisation.vlans = [ 1 ];
+        networking.useNetworkd = true;
+        networking.useDHCP = false;
+        systemd.network.networks."10-eth1" = {
+          matchConfig.Name = "eth1";
+          addresses = [
+            { Address = "191.96.88.67/24"; }
+            { Address = "2a0c:b641:891:202::2/64"; }
+          ];
+          routes = [
+            {
+              Destination = "0.0.0.0/0";
+              Scope = "link";
+            }
+            { Destination = "::/0"; }
+          ];
+        };
+        systemd.services.alerts = {
+          environment.INTERVAL = "2";
+          wantedBy = lib.mkForce [ ];
+        };
+      };
+  };
+
+  testScript = ''
+    start_all()
+    noc.succeed("cd ${scripts} && ${pkgs.python3}/bin/python3 -B alerts.py --self-test")
+    noc.succeed("mkdir -p /run/secrets && echo http://191.96.88.1:9000/hook > /run/secrets/discord_webhook && chmod 600 /run/secrets/discord_webhook")
+    world.wait_for_open_port(9100)
+    for address in ("191.96.88.126", "1.1.1.1", "2606:4700:4700::1111", "2a0c:b641:891:ffff::1"):
+        noc.wait_until_succeeds(f"ping -c1 -W1 {address}", timeout=60)
+    noc.succeed("systemctl start alerts")
+
+    def wait(text):
+        world.wait_until_succeeds(f"grep -qF '{text}' /tmp/posts", timeout=60)
+
+    # All is well: silence.
+    world.sleep(14)
+    world.fail("test -e /tmp/posts")
+
+    world.succeed("ip addr del 191.96.88.126/24 dev eth1; echo BGP_Webconex_V4 > /tmp/idle; echo gre_fr_mlh1_v4 > /tmp/cut")
+    wait("🔴 Smolder : ne répond plus au ping")
+    wait("🔴 fr-par1 : session BGP BGP_Webconex_V4 coupée")
+    wait("🔴 Lien fr-par1 – fr-mlh1 (GRE over IPv4) : coupé, le trafic passe par le secours")
+
+    # It ends while Discord is out of reach: the message comes later.
+    world.succeed("touch /tmp/nodiscord; rm /tmp/idle /tmp/cut; ip addr add 191.96.88.126/24 dev eth1")
+    world.sleep(10)
+    world.fail("grep 🟢 /tmp/posts")
+    world.succeed("rm /tmp/nodiscord")
+    wait("— Smolder : ne répond plus au ping")
+    wait("— fr-par1 : session BGP BGP_Webconex_V4 coupée")
+    wait("— Lien fr-par1 – fr-mlh1 (GRE over IPv4)")
+
+    world.sleep(8)
+    posts = world.succeed("cat /tmp/posts")
+    print(posts)
+    # One alert and one recovery each; the fake answers the same for the 4 BIRD routers.
+    assert posts.count("🔴 Smolder") == 1 and posts.count("🔴") == posts.count("🟢") == 6, posts
+    journal = noc.succeed("journalctl -u alerts --no-pager")
+    assert "Discord: HTTPError 500" in journal and "/hook" not in journal and "Traceback" not in journal, journal
+  '';
+}

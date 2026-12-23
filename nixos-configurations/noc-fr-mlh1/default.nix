@@ -4,6 +4,7 @@
     inputs.self.diskoConfigurations.noc-fr-mlh1
     inputs.self.nixosModules."common-host"
     inputs.self.nixosModules."local-resolver"
+    ./alerts.nix
     ./looking-glass.nix
     ./smokeping.nix
     ./weathermap.nix
@@ -13,6 +14,11 @@
     hostName = "noc-fr-mlh1";
     facterReportPath = ./facter.json;
     secretFile = ../../secrets/noc-fr-mlh1/secrets.yaml;
+  };
+
+  sops.secrets.discord_webhook = {
+    sopsFile = ../../secrets/noc-fr-mlh1/alerts.yaml;
+    restartUnits = [ "alerts.service" ];
   };
 
   # Straight behind router-fr-mlh1, not behind OPNsense: its latency would show

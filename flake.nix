@@ -85,6 +85,7 @@
               inherit pkgs;
               birdModule = self.nixosModules.bird;
             };
+            alerts = import ./nixos-tests/alerts.nix { inherit pkgs; };
             looking-glass = import ./nixos-tests/looking-glass.nix {
               inherit pkgs;
               birdModule = self.nixosModules.bird;

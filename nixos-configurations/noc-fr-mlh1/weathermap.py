@@ -110,20 +110,26 @@ def parse(text):
     return {(device, way, unit): float(value) for way, unit, device, value in COUNTER.findall(text)}
 
 
-def fetch(address):
-    """The time and counters of a router, or None if it does not answer."""
-    connection = http.client.HTTPConnection(address, 9100, timeout=5)
+def get(address, port, path):
+    """The text a router answers, or None."""
+    connection = http.client.HTTPConnection(address, port, timeout=5)
     try:
-        connection.request("GET", "/metrics")
+        connection.request("GET", path)
         response = connection.getresponse()
         if response.status != 200:
             raise OSError(f"HTTP {response.status}")
-        return time.monotonic(), parse(response.read().decode())
+        return response.read().decode()
     except (OSError, http.client.HTTPException) as error:
         print(f"{address}: {error}", file=sys.stderr)
         return None
     finally:
         connection.close()
+
+
+def fetch(address):
+    """The time and counters of a router, or None if it does not answer."""
+    text = get(address, 9100, "/metrics")
+    return text and (time.monotonic(), parse(text))
 
 
 def rate(before, after, interface, way, carried=()):
