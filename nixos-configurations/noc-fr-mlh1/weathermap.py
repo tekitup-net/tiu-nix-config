@@ -30,34 +30,38 @@ LAYER3_BOXES = {
     "router-fr-mlh1": (1080, 10, 150, 70, "Mulhouse edge", ROUTER),
     "VM network": (1420, 27, 150, 36, "", NETWORK),
     "fr-mrs1": (710, 590, 180, 70, "Marseille", ROUTER),
+    "Marseille site": (1080, 607, 150, 36, "", NETWORK),
     "Servperso": (1420, 231, 150, 36, "", TRANSIT),
     "LocIX Düsseldorf": (1420, 287, 150, 36, "", EXCHANGE),
     "ixFabric": (1420, 343, 150, 36, "", EXCHANGE),
     "Route64 (backup)": (1420, 399, 150, 36, "", TRANSIT),
 }
 
-# Between two routers: (A, B, capacity in Mbit/s, interfaces on A, interfaces on B, A end, B end).
-# The tunnels are capped at 700M by the traffic shaping of the routers.
+# Between two routers: (A, B, note, capacity in Mbit/s, interfaces on A, interfaces on B, A end, B end).
+# The note is written on the left of the link, going from A to B.
+# The GRE tunnels are capped at 700M by the traffic shaping of the routers.
 BACKBONE = [
-    ("fr-par1", "de-dus1", 700, ["gre_de_dus1"], ["gre_fr_par1"], (560, 335), (1040, 335)),
-    ("fr-par1", "fr-mlh1", 700, ["gre_fr_mlh1", "gre_fr_mlh1_v4"], ["gre_fr_par1", "gre_fr_par1_v4"], (495, 220), (755, 80)),
-    ("de-dus1", "fr-mlh1", 700, ["gre_fr_mlh1"], ["gre_de_dus1"], (1105, 220), (845, 80)),
-    ("fr-par1", "fr-mrs1", 1000, ["wg_fr_mrs1"], ["wg_fr_par1"], (495, 450), (755, 590)),
-    ("de-dus1", "fr-mrs1", 1000, ["wg_fr_mrs1"], ["wg_de_dus1"], (1105, 450), (845, 590)),
-    ("fr-mlh1", "router-fr-mlh1", 10000, ["peer_tekitup"], ["peer_fr_mlh1"], (890, 45), (1080, 45)),
+    ("fr-par1", "de-dus1", "GRE over IPv6", 700, ["gre_de_dus1"], ["gre_fr_par1"], (560, 335), (1040, 335)),
+    ("fr-par1", "fr-mlh1", "GRE over IPv4", 700, ["gre_fr_mlh1_v4"], ["gre_fr_par1_v4"], (455, 220), (725, 80)),
+    ("fr-mlh1", "fr-par1", "GRE over IPv6 (backup)", 700, ["gre_fr_par1"], ["gre_fr_mlh1"], (805, 80), (535, 220)),
+    ("fr-mlh1", "de-dus1", "GRE over IPv6", 700, ["gre_de_dus1"], ["gre_fr_mlh1"], (865, 80), (1125, 220)),
+    ("fr-mrs1", "fr-par1", "WireGuard", 1000, ["wg_fr_par1"], ["wg_fr_mrs1"], (755, 590), (495, 450)),
+    ("de-dus1", "fr-mrs1", "WireGuard", 1000, ["wg_fr_mrs1"], ["wg_de_dus1"], (1105, 450), (845, 590)),
+    ("fr-mlh1", "router-fr-mlh1", "", 10000, ["peer_tekitup"], ["peer_fr_mlh1"], (890, 45), (1080, 45)),
 ]
 
-# To a neighbour: (router, neighbour, capacity, interfaces, tunnels they carry, router end, neighbour end).
+# To a neighbour: (router, neighbour, note, capacity, interfaces, tunnels they carry, router end, neighbour end).
 # Those tunnels are drawn as links of their own, so they are taken off this one.
 # Customers and VMs are only shown as a sum: this page is public.
 EDGE = [
-    ("fr-par1", "Webconex", 1000, ["ens18"], ["ip6tnl_de_dus1", "ip6tnl_fr_mlh1", "gre_fr_mlh1_v4", "wg_fr_mrs1"], (430, 335), (180, 335)),
-    ("de-dus1", "Servperso", 1000, ["ens21"], ["ip6tnl_fr_par1", "ip6tnl_fr_mlh1", "gre_route64", "gretap_ixfabric", "wg_fr_mrs1"], (1170, 249), (1420, 249)),
-    ("de-dus1", "LocIX Düsseldorf", 1000, ["ens20"], [], (1170, 305), (1420, 305)),
-    ("de-dus1", "ixFabric", 1000, ["gretap_ixfabric"], [], (1170, 361), (1420, 361)),
-    ("de-dus1", "Route64 (backup)", 200, ["gre_route64"], [], (1170, 417), (1420, 417)),
-    ("fr-mlh1", "Customers", 10000, ["peer_bentgnu", "peer_chrydel", "peer_vmbr0"], [], (710, 45), (420, 45)),
-    ("router-fr-mlh1", "VM network", 10000, ["opnsense_wan", "vm_191_67", "vm_191_126"], [], (1230, 45), (1420, 45)),
+    ("fr-par1", "Webconex", "", 1000, ["ens18"], ["ip6tnl_de_dus1", "ip6tnl_fr_mlh1", "gre_fr_mlh1_v4", "wg_fr_mrs1"], (430, 335), (180, 335)),
+    ("de-dus1", "Servperso", "", 1000, ["ens21"], ["ip6tnl_fr_par1", "ip6tnl_fr_mlh1", "gre_route64", "gretap_ixfabric", "wg_fr_mrs1"], (1170, 249), (1420, 249)),
+    ("de-dus1", "LocIX Düsseldorf", "", 1000, ["ens20"], [], (1170, 305), (1420, 305)),
+    ("de-dus1", "ixFabric", "GRE", 1000, ["gretap_ixfabric"], [], (1170, 361), (1420, 361)),
+    ("de-dus1", "Route64 (backup)", "GRE", 200, ["gre_route64"], [], (1170, 417), (1420, 417)),
+    ("fr-mlh1", "Customers", "", 10000, ["peer_bentgnu", "peer_chrydel", "peer_vmbr0"], [], (710, 45), (420, 45)),
+    ("router-fr-mlh1", "VM network", "", 10000, ["opnsense_wan", "vm_191_67", "vm_191_126"], [], (1230, 45), (1420, 45)),
+    ("fr-mrs1", "Marseille site", "", 1000, ["peer_mrssite"], [], (890, 625), (1080, 625)),
 ]
 
 # Layer 2: the ports themselves, with all they carry, tunnels included.
@@ -75,13 +79,13 @@ LAYER2_BOXES = {
     "fr-mrs1": (430, 260, 130, 90, "Marseille", ROUTER),
 }
 PORTS = [
-    ("fr-par1", "Webconex", 1000, ["ens18"], [], (430, 55), (180, 55)),
-    ("de-dus1", "Servperso", 1000, ["ens21"], [], (1170, 28), (1420, 28)),
-    ("de-dus1", "LocIX Düsseldorf", 1000, ["ens20"], [], (1170, 82), (1420, 82)),
-    ("fr-mlh1", "FTTH Mulhouse", 850, ["ens19"], [], (430, 180), (180, 180)),
-    ("fr-mlh1", "VLAN bridge", 10000, ["ens20"], [], (560, 180), (750, 180)),
-    ("router-fr-mlh1", "VLAN bridge", 10000, ["ens19"], [], (1040, 180), (850, 180)),
-    ("fr-mrs1", "Site uplink", 1000, ["eth0"], [], (430, 305), (180, 305)),
+    ("fr-par1", "Webconex", "ens18", 1000, ["ens18"], [], (430, 55), (180, 55)),
+    ("de-dus1", "Servperso", "ens21", 1000, ["ens21"], [], (1170, 28), (1420, 28)),
+    ("de-dus1", "LocIX Düsseldorf", "ens20", 1000, ["ens20"], [], (1170, 82), (1420, 82)),
+    ("fr-mlh1", "FTTH Mulhouse", "ens19", 850, ["ens19"], [], (430, 180), (180, 180)),
+    ("fr-mlh1", "VLAN bridge", "ens20", 10000, ["ens20"], [], (560, 180), (750, 180)),
+    ("router-fr-mlh1", "VLAN bridge", "ens19", 10000, ["ens19"], [], (1040, 180), (850, 180)),
+    ("fr-mrs1", "Site uplink", "eth0", 1000, ["eth0"], [], (430, 305), (180, 305)),
 ]
 
 # Bytes that each packet has on the wire on top of what the tunnel interface counts.
@@ -146,18 +150,18 @@ def total(before, after, interfaces, way, carried=()):
 
 
 def between_routers(before, after, table):
-    """(A, B, capacity, A to B, B to A, A end, B end), rates in bits per second."""
-    for a, b, capacity, on_a, on_b, *ends in table:
+    """(A, B, note, capacity, A to B, B to A, A end, B end), rates in bits per second."""
+    for a, b, note, capacity, on_a, on_b, *ends in table:
         # Counted where it arrives: a cut tunnel still counts what it sends.
-        yield (a, b, capacity, total(before[b], after[b], on_b, "receive"), total(before[a], after[a], on_a, "receive"), *ends)
+        yield (a, b, note, capacity, total(before[b], after[b], on_b, "receive"), total(before[a], after[a], on_a, "receive"), *ends)
 
 
 def to_neighbours(before, after, table):
     """The same, for links where only the router's end is known."""
-    for router, name, capacity, interfaces, carried, *ends in table:
+    for router, name, note, capacity, interfaces, carried, *ends in table:
         back = total(before[router], after[router], interfaces, "receive", carried)
         out = total(before[router], after[router], interfaces, "transmit", carried)
-        yield (router, name, capacity, out if back else back, back, *ends)
+        yield (router, name, note, capacity, out if back else back, back, *ends)
 
 
 def human(bits):
@@ -202,10 +206,14 @@ def arrow(start, end, bits, capacity, title):
 
 def draw(boxes, links, height, title):
     svg = []
-    for a, b, capacity, forth, back, start, end in links:
+    for a, b, note, capacity, forth, back, start, end in links:
         svg.append(arrow(start, end, forth, capacity, f"{a} to {b}"))
         svg.append(arrow(end, start, back, capacity, f"{b} to {a}"))
         length = math.dist(start, end)
+        # Beside the middle, far enough for the text to clear the arrows.
+        nx, ny = (end[1] - start[1]) / length, (start[0] - end[0]) / length
+        gap = 10 + abs(nx) * len(note) * 3.4 + abs(ny) * 6
+        svg.append(f'<text x="{(start[0] + end[0]) / 2 + nx * gap:.1f}" y="{(start[1] + end[1]) / 2 + ny * gap:.1f}" font-size="11">{note}</text>')
         for (x, y), (to_x, to_y) in ((start, end), (end, start)):
             svg.append(label(x + (to_x - x) * 18 / length, y + (to_y - y) * 18 / length, human(capacity * 1e6), 11))
     for name, (x, y, width, high, place, border) in boxes.items():
