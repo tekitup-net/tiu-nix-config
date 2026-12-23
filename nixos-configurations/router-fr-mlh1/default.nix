@@ -202,6 +202,18 @@
     };
   };
 
+  # OPNsense gets every address of our blocks that has no route of its own here, and sends
+  # the unused ones back: each packet went around until its TTL ran out.
+  networking.nftables.tables.no-loop = {
+    family = "inet";
+    content = ''
+      chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "opnsense_wan" oifname "opnsense_wan" counter drop
+      }
+    '';
+  };
+
   tiu.bird = {
     enable = true;
     profile = "customer-router";

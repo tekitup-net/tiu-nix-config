@@ -1,11 +1,18 @@
 { pkgs, self }:
 # The web VM behind router-fr-mlh1, with the addresses, routes and VLAN of the real
-# configurations: a stranger must reach both sites, over IPv4 and IPv6.
+# configurations: a stranger must reach both sites, over IPv4 and IPv6. The addresses
+# without a machine must not loop between the router and OPNsense.
 let
   inherit (pkgs) lib;
-  router = self.nixosConfigurations.router-fr-mlh1.config.systemd.network;
+  routerConfig = self.nixosConfigurations.router-fr-mlh1.config;
+  router = routerConfig.systemd.network;
   web = self.nixosConfigurations.web-fr-mlh1.config.systemd.network;
-  vlan = lib.findFirst (n: n.netdevConfig.Name == "vm_191_68") null (lib.attrValues router.netdevs);
+  vlan = name: {
+    inherit (lib.findFirst (n: n.netdevConfig.Name == name) null (lib.attrValues router.netdevs))
+      netdevConfig
+      vlanConfig
+      ;
+  };
   plain = {
     networking.useNetworkd = true;
     networking.useDHCP = false;
@@ -23,18 +30,23 @@ pkgs.testers.runNixOSTest {
         2
       ];
       networking.firewall.enable = false;
+      networking.nftables.tables.no-loop = {
+        inherit (routerConfig.networking.nftables.tables.no-loop) family content;
+      };
       boot.kernel.sysctl = {
         "net.ipv4.conf.all.forwarding" = 1;
         "net.ipv6.conf.all.forwarding" = 1;
       };
       systemd.network = {
-        netdevs."30-vm-191-68" = {
-          inherit (vlan) netdevConfig vlanConfig;
-        };
+        netdevs."30-vm-191-68" = vlan "vm_191_68";
+        netdevs."30-opnsense-wan" = vlan "opnsense_wan";
         networks = {
           "10-trunk" = {
             matchConfig.Name = "eth1";
-            networkConfig.VLAN = [ "vm_191_68" ];
+            networkConfig.VLAN = [
+              "vm_191_68"
+              "opnsense_wan"
+            ];
           };
           "10-outside" = {
             matchConfig.Name = "eth2";
@@ -50,6 +62,50 @@ pkgs.testers.runNixOSTest {
               addresses
               routes
               ;
+          };
+          "30-opnsense-wan" = {
+            inherit (router.networks."30-opnsense-wan")
+              matchConfig
+              networkConfig
+              addresses
+              routes
+              ;
+          };
+        };
+      };
+    };
+    opnsense = {
+      imports = [ plain ];
+      networking.firewall.enable = false;
+      boot.kernel.sysctl = {
+        "net.ipv4.conf.all.forwarding" = 1;
+        "net.ipv6.conf.all.forwarding" = 1;
+      };
+      systemd.network = {
+        netdevs."20-wan" = {
+          netdevConfig = {
+            Kind = "vlan";
+            Name = "wan";
+          };
+          vlanConfig.Id = 200;
+        };
+        networks = {
+          "10-eth1" = {
+            matchConfig.Name = "eth1";
+            networkConfig.VLAN = [ "wan" ];
+          };
+          "30-wan" = {
+            matchConfig.Name = "wan";
+            addresses = [
+              { Address = "169.254.1.2/30"; }
+              { Address = "191.96.88.65/32"; }
+              { Address = "fe80::200:2/64"; }
+              { Address = "2a0c:b641:891:200::65/128"; }
+            ];
+            routes = [
+              { Gateway = "169.254.1.1"; }
+              { Gateway = "fe80::200:1"; }
+            ];
           };
         };
       };
@@ -127,5 +183,23 @@ pkgs.testers.runNixOSTest {
     # The VM can reach the Internet, from its public addresses.
     web.succeed("ping -c1 -W2 198.51.100.2", "ping -c1 -W2 2001:db8::2")
     assert "src 191.96.88.68" in web.succeed("ip route get 198.51.100.2")
+
+    # OPNsense is reached from outside, and reaches the VM through the router.
+    stranger.wait_until_succeeds("ping -c1 -W2 191.96.88.65 && ping -c1 -W2 2a0c:b641:891:200::65", timeout=60)
+    opnsense.succeed("ping -c1 -W2 -I 191.96.88.65 191.96.88.68",
+                     "ping -c1 -W2 -I 2a0c:b641:891:200::65 2a0c:b641:891:203::2")
+
+    # An address without a machine comes back once from OPNsense, and stops there.
+    def dropped():
+        return int(router.succeed("nft list table inet no-loop").split("counter packets ")[1].split()[0])
+
+    unused = ("191.96.88.99", "2a0c:b641:891:ffee::1")
+    for address in unused:
+        before = dropped()
+        assert "exceeded" not in stranger.fail(f"ping -c3 -W2 {address}")
+        assert dropped() == before + 3, dropped()
+    router.succeed("nft delete table inet no-loop")
+    for address in unused:
+        assert "exceeded" in stranger.fail(f"ping -c3 -W2 {address}"), "the loop is not reproduced"
   '';
 }
