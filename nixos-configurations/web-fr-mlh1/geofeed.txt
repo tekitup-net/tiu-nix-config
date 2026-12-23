@@ -1,0 +1,4 @@
+191.96.88.0/24,FR,FR-GES,Mulhouse,
+191.96.88.20/31,FR,FR-PAC,Marseille,
+2a0c:b641:890::/44,FR,FR-GES,Mulhouse,
+2a0c:b641:89d::/48,FR,FR-PAC,Marseille,
