@@ -85,6 +85,10 @@
               inherit pkgs;
               birdModule = self.nixosModules.bird;
             };
+            weathermap = import ./nixos-tests/weathermap.nix {
+              inherit pkgs;
+              linkCountersModule = self.nixosModules."link-counters";
+            };
           };
         };
       flake = {

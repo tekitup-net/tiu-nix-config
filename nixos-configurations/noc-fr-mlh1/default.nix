@@ -5,6 +5,7 @@
     inputs.self.nixosModules."common-host"
     inputs.self.nixosModules."local-resolver"
     ./smokeping.nix
+    ./weathermap.nix
   ];
 
   tiu.commonHost = {

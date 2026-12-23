@@ -8,6 +8,7 @@ in
     (inputs.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
     inputs.self.diskoConfigurations.de-dus1
     inputs.self.nixosModules."common-host"
+    inputs.self.nixosModules."link-counters"
     inputs.self.nixosModules."local-resolver"
     inputs.self.nixosModules."network-fabric"
     inputs.self.nixosModules."traffic-shaping"

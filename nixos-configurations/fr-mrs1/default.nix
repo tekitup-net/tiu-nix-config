@@ -9,6 +9,7 @@
   imports = [
     inputs.self.diskoConfigurations.fr-mrs1
     inputs.self.nixosModules."common-host"
+    inputs.self.nixosModules."link-counters"
     inputs.self.nixosModules."local-resolver"
     inputs.self.nixosModules."network-fabric"
     inputs.self.nixosModules.bird
