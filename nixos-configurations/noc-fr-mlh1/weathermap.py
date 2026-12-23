@@ -25,12 +25,12 @@ LAYER3_BOXES = {
     "Webconex": (30, 317, 150, 36, "", TRANSIT),
     "fr-par1": (430, 220, 130, 230, "Paris", ROUTER),
     "de-dus1": (1040, 220, 130, 230, "Düsseldorf", ROUTER),
-    "Customers": (270, 27, 150, 36, "", NETWORK),
+    "BGP peers Mulhouse": (270, 27, 150, 36, "", NETWORK),
     "fr-mlh1": (710, 10, 180, 70, "Mulhouse", ROUTER),
     "router-fr-mlh1": (1080, 10, 150, 70, "Mulhouse edge", ROUTER),
-    "VM network": (1420, 27, 150, 36, "", NETWORK),
+    "TekitUp network": (1420, 27, 150, 36, "", NETWORK),
     "fr-mrs1": (710, 590, 180, 70, "Marseille", ROUTER),
-    "Marseille site": (1080, 607, 150, 36, "", NETWORK),
+    "BGP peer Marseille": (1080, 607, 150, 36, "", NETWORK),
     "Servperso": (1420, 231, 150, 36, "", TRANSIT),
     "LocIX Düsseldorf": (1420, 287, 150, 36, "", EXCHANGE),
     "ixFabric": (1420, 343, 150, 36, "", EXCHANGE),
@@ -52,16 +52,16 @@ BACKBONE = [
 
 # To a neighbour: (router, neighbour, note, capacity, interfaces, tunnels they carry, router end, neighbour end).
 # Those tunnels are drawn as links of their own, so they are taken off this one.
-# Customers and VMs are only shown as a sum: this page is public.
+# BGP peers in Mulhouse and our own VMs are only shown as a sum: this page is public.
 EDGE = [
     ("fr-par1", "Webconex", "", 1000, ["ens18"], ["ip6tnl_de_dus1", "ip6tnl_fr_mlh1", "gre_fr_mlh1_v4", "wg_fr_mrs1"], (430, 335), (180, 335)),
     ("de-dus1", "Servperso", "", 1000, ["ens21"], ["ip6tnl_fr_par1", "ip6tnl_fr_mlh1", "gre_route64", "gretap_ixfabric", "wg_fr_mrs1"], (1170, 249), (1420, 249)),
     ("de-dus1", "LocIX Düsseldorf", "", 1000, ["ens20"], [], (1170, 305), (1420, 305)),
     ("de-dus1", "ixFabric", "GRE", 1000, ["gretap_ixfabric"], [], (1170, 361), (1420, 361)),
     ("de-dus1", "Route64 (backup)", "GRE", 200, ["gre_route64"], [], (1170, 417), (1420, 417)),
-    ("fr-mlh1", "Customers", "", 10000, ["peer_bentgnu", "peer_chrydel", "peer_vmbr0"], [], (710, 45), (420, 45)),
-    ("router-fr-mlh1", "VM network", "", 10000, ["opnsense_wan", "vm_191_67", "vm_191_126"], [], (1230, 45), (1420, 45)),
-    ("fr-mrs1", "Marseille site", "", 1000, ["peer_mrssite"], [], (890, 625), (1080, 625)),
+    ("fr-mlh1", "BGP peers Mulhouse", "", 10000, ["peer_bentgnu", "peer_chrydel", "peer_vmbr0"], [], (710, 45), (420, 45)),
+    ("router-fr-mlh1", "TekitUp network", "", 10000, ["opnsense_wan", "vm_191_67", "vm_191_126"], [], (1230, 45), (1420, 45)),
+    ("fr-mrs1", "BGP peer Marseille", "", 1000, ["peer_mrssite"], [], (890, 625), (1080, 625)),
 ]
 
 # Layer 2: the ports themselves, with all they carry, tunnels included.
