@@ -4,6 +4,7 @@
     inputs.self.diskoConfigurations.noc-fr-mlh1
     inputs.self.nixosModules."common-host"
     inputs.self.nixosModules."local-resolver"
+    ./looking-glass.nix
     ./smokeping.nix
     ./weathermap.nix
   ];
