@@ -1,4 +1,4 @@
-"""Tell Discord when a router, a BGP session or a link goes down, and when it is back."""
+"""Tell Discord when a router, a BGP session, a link or the website goes down, and when it is back."""
 
 import json
 import os
@@ -8,12 +8,15 @@ import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from http.client import HTTPException
 
 import weathermap
 
 INTERVAL = float(os.environ.get("INTERVAL", 60))
 ROUNDS = 3  # bad rounds in a row before an alert: skips short blips
 BUSY = 0.8  # share of the capacity
+RED, GREEN = 0xD92D20, 0x079455
 
 HOSTS = {
     "fr-par1 (IPv4)": "191.96.88.3",
@@ -28,9 +31,12 @@ HOSTS = {
     "router-fr-mlh1 (IPv6)": "2a0c:b641:891:ffff::1",
     "OPNsense": "191.96.88.65",
     "Smolder": "191.96.88.126",
+    "web-fr-mlh1 (IPv4)": "191.96.88.68",
+    "web-fr-mlh1 (IPv6)": "2a0c:b641:891:203::2",
     "Internet IPv4 (1.1.1.1)": "1.1.1.1",
     "Internet IPv6 (Cloudflare)": "2606:4700:4700::1111",
 }
+SITES = ["https://tekitup.net/", "https://geofeed.tekitup.net/geofeed.txt"]
 BIRD_ROUTERS = ["fr-par1", "de-dus1", "fr-mlh1", "fr-mrs1"]
 IGNORED_SESSIONS = {"BGP_IXFABRIC_RS1_V6"}  # idle since 2026-12-16
 SESSION = re.compile(r"^(\w+) +BGP +\S+ +(\w+) ", re.M)
@@ -43,6 +49,14 @@ def check_hosts():
     result = subprocess.run(["fping", "-r2", "-t1000", *HOSTS.values()], capture_output=True, text=True)
     alive = {line.split()[0] for line in result.stdout.splitlines() if line.endswith("is alive")}
     return {f"{name}: not answering ping": address in alive for name, address in HOSTS.items()}
+
+
+def check_site(url):
+    try:
+        with urllib.request.urlopen(url, timeout=10):  # raises on an HTTP error or a bad certificate
+            return True
+    except (OSError, HTTPException):
+        return False
 
 
 def check_sessions(answers):
@@ -71,7 +85,7 @@ def check_links(before, after):
 
 
 class Tracker:
-    """Turns rounds of checks into messages, one when a problem lasts and one when it ends."""
+    """Turns rounds of checks into (colour, line), one when a problem lasts and one when it ends."""
 
     # shortcut: kept in memory, so a restart repeats the alerts of what is still down
     # and forgets what recovered meanwhile; store it in a file if that becomes a nuisance.
@@ -79,36 +93,42 @@ class Tracker:
         self.bad = {}  # problem: (bad rounds in a row, time of the first)
 
     def update(self, checks, now):
-        messages = []
+        lines = []
         for problem, fine in checks.items():
             if fine is None:
                 continue
+            what, _, state = problem.partition(": ")
+            line = f"**{what}**: {state}"
             rounds, since = self.bad.get(problem, (0, now))
             if fine:
                 if rounds >= ROUNDS:
-                    messages.append(f"🟢 Recovered after {(now - since) / 60:.0f} min — {problem}")
+                    lines.append((GREEN, f"{line} (lasted {(now - since) / 60:.0f} min)"))
                 self.bad.pop(problem, None)
             else:
                 self.bad[problem] = (rounds + 1, since)
                 if rounds + 1 == ROUNDS:
-                    messages.append(f"🔴 {problem}")
-        return messages
+                    lines.append((RED, line))
+        return lines
 
 
-def batches(messages, limit=1900):
-    """Group messages into as few posts as Discord's 2000 characters allow."""
-    post = ""
-    for message in messages:
-        if post and len(post) + len(message) >= limit:
-            yield post
-            post = ""
-        post += message + "\n"
-    if post:
-        yield post
+def embeds(lines, now, size=25):
+    """One red and one green embed for the round, more if Discord's 4096 characters could be passed."""
+    found = []
+    for color, one, many in ((RED, "Problem", "problems"), (GREEN, "Recovered", "recovered")):
+        mine = [line for its_color, line in lines if its_color == color]
+        for i in range(0, len(mine), size):
+            found.append({
+                "title": one if len(mine) == 1 else f"{len(mine)} {many}",
+                "description": "\n".join(mine[i : i + size]),
+                "color": color,
+                # Discord shows it in the reader's own time zone.
+                "timestamp": datetime.fromtimestamp(now, timezone.utc).isoformat(),
+            })
+    return found
 
 
-def send(webhook, text):
-    body = json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode()
+def send(webhook, embed):
+    body = json.dumps({"embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
     headers = {"Content-Type": "application/json", "User-Agent": "noc-alerts"}
     with urllib.request.urlopen(urllib.request.Request(webhook, body, headers), timeout=10):
         pass
@@ -116,21 +136,21 @@ def send(webhook, text):
 
 def flush(webhook, waiting):
     """Send what is waiting; keep it for the next round if Discord cannot be reached."""
-    for post in list(batches(waiting)):
+    while waiting:
         try:
-            send(webhook, post)
+            send(webhook, waiting[0])
         except OSError as error:
             # Not the error itself: it could hold the webhook, which is a secret.
             print(f"Discord: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
             return
-        del waiting[: post.count("\n")]
+        del waiting[0]
 
 
 def self_test():
     tracker = Tracker()
     rounds = [True, False, False, True, False, None, False, False, False, True, True]
-    got = [tracker.update({"x": fine}, minute * 60) for minute, fine in enumerate(rounds)]
-    assert got == [[]] * 7 + [["🔴 x"], [], ["🟢 Recovered after 5 min — x"], []], got
+    got = [tracker.update({"x: down": fine}, minute * 60) for minute, fine in enumerate(rounds)]
+    assert got == [[]] * 7 + [[(RED, "**x**: down")], [], [(GREEN, "**x**: down (lasted 5 min)")], []], got
     assert tracker.update({"y": False}, 0) == [] and tracker.update({}, 60) == []
 
     text = (
@@ -154,8 +174,13 @@ def self_test():
     assert got["Link fr-par1 – Webconex (ens18): over 80% of its capacity"] is False
     assert got["Link fr-par1 – fr-mlh1 (GRE over IPv4): down, traffic is on the backup"] is False
 
-    posts = list(batches(["m" * 99] * 50))
-    assert [len(p) for p in posts] == [1900, 1900, 1200] and sum(p.count("\n") for p in posts) == 50
+    got = embeds([(RED, "a"), (GREEN, "b"), (RED, "c")], 0)
+    assert [(e["title"], e["description"], e["color"]) for e in got] == [("2 problems", "a\nc", RED), ("Recovered", "b", GREEN)], got
+    assert got[0]["timestamp"] == "1970-01-01T00:00:00+00:00"
+    everything = [(RED, f"**{problem}** (lasted 99999 min)") for problem in check_links(nothing, nothing)] * 3
+    got = embeds(everything, 0)
+    assert sum(e["description"].count("\n") + 1 for e in got) == len(everything)
+    assert max(len(e["description"]) for e in got) <= 4096
 
 
 def main(webhook_file):
@@ -166,14 +191,15 @@ def main(webhook_file):
         while True:
             started = time.monotonic()
             hosts = pool.submit(check_hosts)
+            sites = {url: pool.submit(check_site, url) for url in SITES}
             birds = {r: pool.submit(weathermap.get, weathermap.ROUTERS[r], 8000, "/bird?q=show+protocols") for r in BIRD_ROUTERS}
             after = dict(zip(weathermap.ROUTERS, pool.map(weathermap.fetch, weathermap.ROUTERS.values())))
             checks = hosts.result() | check_sessions({r: answer.result() for r, answer in birds.items()})
+            checks |= {f"{url}: not answering": answer.result() for url, answer in sites.items()}
             if before:
                 checks |= check_links(before, after)
             now = time.time()
-            # Discord shows this in the reader's own time zone.
-            waiting += [f"{message} (<t:{now:.0f}:t>)" for message in tracker.update(checks, now)]
+            waiting += embeds(tracker.update(checks, now), now)
             del waiting[:-200]
             flush(webhook, waiting)
             before = after
