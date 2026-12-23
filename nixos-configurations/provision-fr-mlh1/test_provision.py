@@ -1,0 +1,323 @@
+"""python3 -m unittest: the whole service against a fake Proxmox and a fake panel."""
+
+import json
+import re
+import sqlite3
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+import provision as p
+
+
+class Proxmox(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def handle_any(self):
+        url, body = urlsplit(self.path), self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        path, q = unquote(url.path.removeprefix("/api2/json")), dict(parse_qsl(url.query) + parse_qsl(body))
+        s = self.server
+        assert self.headers["Authorization"] == "PVEAPIToken=t"
+        if self.command != "GET":
+            s.calls.append((self.command, path, q))
+        code, data = 200, None
+        if (self.command, path) in s.broken:
+            s.broken.remove((self.command, path))
+            code = 500
+        elif path == "/nodes":
+            data = s.nodes
+        elif path == "/cluster/firewall/groups/student-isolation":
+            data = s.group
+        elif path == "/cluster/resources":
+            data = [{k: v for k, v in vm.items() if k not in ("rules", "ipset", "config", "options")} for vm in s.vms.values()]
+            # Like the real one, the list is late: it shows what was there at the first call.
+            s.late = data = s.late or data
+        elif "/tasks/" in path:
+            data = {"status": "stopped", "exitstatus": s.exitstatus}
+        elif re.fullmatch(r"/nodes/[^/]+/qemu", path):
+            vmid, node = int(q["vmid"]), path.split("/")[2]
+            assert vmid not in s.vms, "the VM exists"
+            s.vms[vmid] = {"vmid": vmid, "node": node, "name": q["name"], "pool": q["pool"], "tags": q["tags"], "status": "stopped"}
+            s.vms[vmid].update(config=q, rules=[], ipset=None, options={}, maxdisk=2**30)
+            data = f"UPID:{node}:create:"
+        else:
+            _, _, node, _, vmid, rest = (path + "/").split("/", 5)
+            rest = rest.rstrip("/")
+            vm = s.vms[int(vmid)]
+            assert vm["node"] == node
+            if rest == "status/start":
+                assert vm["options"].get("policy_in") == "DROP" and vm["rules"], "started without its firewall"
+                vm["status"], data = "running", f"UPID:{node}:start:"
+            elif rest == "status/stop":
+                vm["status"], data = "stopped", f"UPID:{node}:stop:"
+            elif rest == "" and self.command == "DELETE":
+                assert vm["status"] == "stopped", "Proxmox does not erase a running VM"
+                del s.vms[int(vmid)]
+                data = f"UPID:{node}:destroy:"
+            elif rest == "config" and self.command == "GET":
+                data = vm["config"]
+            elif rest == "config":
+                vm["tags"] = q.get("tags", "")
+            elif rest == "firewall/options":
+                vm["options"] = q
+            elif rest == "firewall/ipset":
+                data = [{"name": "ipfilter-net0"}] if vm["ipset"] is not None else []
+                if self.command == "POST":
+                    vm["ipset"] = []
+            elif rest == "firewall/ipset/ipfilter-net0":
+                data = [{"cidr": c} for c in vm["ipset"]]
+                if self.command == "POST":
+                    vm["ipset"].append(q["cidr"])
+            elif rest == "firewall/rules":
+                data = [{**rule, "pos": i} for i, rule in enumerate(vm["rules"])]
+                if self.command == "POST":  # like the real one: first, and off unless told otherwise
+                    vm["rules"].insert(0, {**q, "enable": int(q.get("enable", 0))})
+            elif rest == "firewall/rules/0":
+                vm["rules"].pop(0)
+            else:
+                assert rest == "resize", rest
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(json.dumps({"data": data}).encode())
+
+    do_GET = do_POST = do_PUT = do_DELETE = handle_any
+
+
+class Test(unittest.TestCase):
+    def setUp(self):
+        s = self.s = ThreadingHTTPServer(("127.0.0.1", 0), Proxmox)
+        s.calls, s.broken, s.exitstatus, s.late = [], [], "OK", None
+        s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
+        s.nodes = [{"node": n, "status": "online", "mem": m, "maxmem": 10} for n, m in zip(p.NODES, (5, 2, 9))]
+        old = {"vmid": 1000, "node": p.NODES[2], "name": "Ada-Old-epitech-eu-Microsoft-SSO", "status": "running", "pool": "customers"}
+        s.vms = {1000: old, 1002: {**old, "vmid": 1002, "name": "not-a-student"}}
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        self.assigned, self.offered, self.reinstalled, self.panel_is_down = {}, [], [], False
+        self.db = p.open_database(":memory:")
+        self.addCleanup(self.db.close)
+        self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
+        for patch in (
+            mock.patch.object(p, "PVE_URL", f"http://127.0.0.1:{s.server_port}"),
+            mock.patch.object(p, "panel", self.panel),
+            mock.patch.object(p, "log", lambda *_: None),
+            mock.patch.object(p, "secret", {"pve_token": "t\n", "students": "Bob@epitech.eu\neve@epitech.eu\n"}.get),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def later(self, work, *words):
+        self.s.late = None
+        work(self.db, *words)
+
+    def panel(self, order, *words):
+        if order == "offer":
+            self.offered += words
+        elif order == "reinstalled":
+            if self.panel_is_down:
+                raise OSError("the panel is down")
+            self.reinstalled += words
+        else:
+            self.assigned[words[1]] = words[0]
+
+    def add(self, email, ipv4, vmid):
+        values = (p.user_id(email), ipv4, f"2a0c:b641:891:1::{vmid}", p.NODES[0], vmid)
+        self.db.execute("INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)", values)
+
+    def test_a_student_finds_the_vm_they_have(self):
+        self.later(p.serve, "ada.old@epitech.eu", "debian-13")
+        self.assertEqual(self.assigned, {"ada.old@epitech.eu": 1000})
+        self.assertEqual(self.s.calls, [])
+
+    def test_only_a_student_without_a_vm_may_choose(self):
+        self.later(p.serve, "ada.old@epitech.eu", "-")
+        self.later(p.serve, "bob.new@epitech.eu", "-")
+        self.assertEqual((self.offered, self.assigned), (["bob.new@epitech.eu"], {"ada.old@epitech.eu": 1000}))
+        with self.assertRaisesRegex(p.Refused, "unknown"):
+            self.later(p.serve, "bob.new@epitech.eu", "windows")
+        self.assertEqual(self.s.calls, [])
+        self.assertIsNone(p.find(self.db, "bob.new@epitech.eu"))
+
+    def test_a_vm_outside_the_pool_is_left_alone(self):
+        del self.s.vms[1000]["pool"]
+        with self.assertRaisesRegex(p.Refused, "not in the pool"):
+            self.later(p.serve, "ada.old@epitech.eu", "debian-13")
+        self.assertEqual((self.assigned, self.s.calls), ({}, []))
+
+    def test_a_new_student_gets_a_vm(self):
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        vm = self.s.vms[1001]
+        self.assertEqual(self.assigned, {"bob.new@epitech.eu": 1001})
+        self.assertEqual((vm["node"], vm["status"], vm["name"]), (p.NODES[1], "running", "bob-new-epitech-eu-Microsoft-SSO"))
+        self.assertEqual(vm["tags"], "")
+        self.assertIn("import-from=proxmox-storage:import/debian-13.qcow2,", vm["config"]["virtio0"])
+        self.assertIn("ip=10.40.20.2/24,gw=10.40.20.254,ip6=2a0c:b641:891:1:", vm["config"]["ipconfig0"])
+        self.assertEqual(len(vm["ipset"]), 2)
+        self.assertEqual([r["action"] for r in vm["rules"]], ["DROP", "student-isolation", "ACCEPT", "ACCEPT", "ACCEPT"])
+        self.assertTrue(all(r["enable"] for r in vm["rules"]))
+        self.assertNotIn("assword", json.dumps(self.s.calls))
+        # The number of a machine that is not a student's is skipped.
+        self.later(p.serve, "eve.new@epitech.eu", "debian-13")
+        self.assertEqual(self.assigned["eve.new@epitech.eu"], 1003)
+
+    def test_a_failure_is_picked_up_where_it_stopped(self):
+        path = f"/nodes/{p.NODES[1]}/qemu/1001"
+        self.s.broken = [
+            ("POST", f"/nodes/{p.NODES[1]}/qemu"),
+            ("POST", f"{path}/firewall/rules"),
+            ("POST", f"{path}/status/start"),
+            ("PUT", f"{path}/config"),
+        ]
+        for _ in range(4):
+            with self.assertRaises(OSError):
+                self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+            self.assertEqual(self.assigned, {})
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual(self.assigned, {"bob.new@epitech.eu": 1001})
+        self.assertEqual(len(self.s.vms[1001]["rules"]), len(p.RULES))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM assignments").fetchone(), (2,))
+        self.assertEqual(sum(path.endswith("/qemu") for _, path, _ in self.s.calls), 2)
+
+    def big_old_vm(self):
+        net0 = "virtio=BC:24:11:66:88:B4,bridge=vmbr0,firewall=1,rate=12.5,tag=4020"
+        self.s.vms[1000].update(config={"cores": 8, "memory": "16384", "net0": net0, "cicustom": "user=x"}, tags="overclock", maxdisk=64 * 2**30)
+        return net0
+
+    def test_reinstall_keeps_the_number_the_addresses_and_the_size(self):
+        net0 = self.big_old_vm()
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        vm, config = self.s.vms[1000], self.s.vms[1000]["config"]
+        self.assertEqual((vm["status"], vm["tags"], vm["node"], vm["pool"]), ("running", "overclock", p.NODES[2], "customers"))
+        self.assertEqual((config["cores"], config["memory"], config["net0"]), ("8", "16384", net0))
+        self.assertIn("ip=10.40.20.1/24", config["ipconfig0"])
+        self.assertIn("import/debian-13.qcow2", config["virtio0"])
+        self.assertEqual(config["cicustom"], p.VM["cicustom"])
+        self.assertIn(("PUT", f"/nodes/{p.NODES[2]}/qemu/1000/resize", {"disk": "virtio0", "size": "64G"}), self.s.calls)
+        self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
+
+    def test_the_late_list_of_proxmox_is_not_believed(self):
+        self.big_old_vm()
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        for vmid in (1000, 1001):
+            self.assertEqual((self.s.vms[vmid]["status"], len(self.s.vms[vmid]["rules"])), ("running", len(p.RULES)))
+
+    def test_a_failed_reinstall_continues_and_never_erases_the_new_vm(self):
+        net0 = self.big_old_vm()
+        path = f"/nodes/{p.NODES[2]}/qemu"
+        self.s.broken = [("DELETE", f"{path}/1000"), ("POST", path), ("POST", f"{path}/1000/status/start")]
+        for _ in range(3):
+            with self.assertRaises(OSError):
+                self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.panel_is_down = True
+        for _ in range(2):
+            with self.assertRaisesRegex(OSError, "panel is down"):
+                self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.panel_is_down = False
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.assertEqual(self.s.vms[1000]["config"]["net0"], net0)
+        self.assertEqual(sum(call[0] == "DELETE" and call[1] == f"{path}/1000" for call in self.s.calls), 2)
+        # Asked again later, it is done again.
+        self.later(p.reinstall, "ada.old@epitech.eu", "almalinux-10", 1000)
+        self.assertIn("import/almalinux-10.qcow2", self.s.vms[1000]["config"]["virtio0"])
+
+    def test_what_is_never_erased(self):
+        self.big_old_vm()
+        self.add("carl@epitech.eu", "10.40.20.9", 1002)
+        self.s.vms[1002]["config"] = self.s.vms[1000]["config"]
+        for email, system, vmid in (
+            ("ada.old@epitech.eu", "debian-13", 1002),  # of someone else
+            ("bob.new@epitech.eu", "debian-13", 1000),  # of someone else
+            ("carl@epitech.eu", "debian-13", 1002),  # another machine behind the number
+            ("ada.old@epitech.eu", "windows", 1000),
+        ):
+            with self.assertRaises(p.Refused):
+                self.later(p.reinstall, email, system, vmid)
+        p.reinstall(self.db, "ada.old@epitech.eu", "debian-13", 1000, dry_run=True)
+        good, self.s.group = self.s.group, []
+        with self.assertRaisesRegex(p.Refused, "student-isolation"):
+            self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.s.group = good
+        self.db.executemany("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, '', 'told')", [(1,)] * p.MAX_REINSTALLS)
+        with self.assertRaisesRegex(p.Refused, "in a day"):
+            self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.assertEqual((self.s.calls, self.reinstalled), ([], []))
+
+    def test_a_task_that_fails_is_a_failure(self):
+        self.s.exitstatus = "no space left"
+        with self.assertRaisesRegex(OSError, "no space left"):
+            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual(self.assigned, {})
+
+    def test_the_vm_of_someone_else_is_never_given(self):
+        self.add("carl@epitech.eu", "10.40.20.9", 1002)
+        with self.assertRaises(p.Refused):
+            self.later(p.serve, "carl@epitech.eu", "debian-13")
+        self.assertEqual((self.assigned, self.s.calls), ({}, []))
+
+    def test_no_new_vm_without_the_isolation(self):
+        [good] = self.s.group
+        for group in ([], [{**good, "enable": 0}], [{**good, "dest": "10.0.0.0/8"}], [{**good, "dport": "22"}], [{**good, "action": "ACCEPT", "dest": "10.40.20.254"}, good]):
+            self.s.group = group
+            with self.assertRaisesRegex(p.Refused, "student-isolation"):
+                self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual((self.assigned, self.s.calls), ({}, []))
+
+    def test_dry_run_changes_nothing(self):
+        for email in ("ada.old@epitech.eu", "bob.new@epitech.eu"):
+            p.serve(self.db, email, "debian-13", dry_run=True)
+        self.assertEqual((self.assigned, self.s.calls), ({}, []))
+        self.assertIsNone(p.find(self.db, "bob.new@epitech.eu"))
+
+    def test_the_gateway_is_not_given(self):
+        for last in range(2, 254):
+            self.add(f"s{last}@epitech.eu", f"10.40.20.{last}", 2000 + last)
+        with self.assertRaisesRegex(p.Refused, "no IPv4"):
+            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+
+    def test_only_an_online_node_is_used(self):
+        self.s.nodes[1]["status"] = "offline"
+        self.assertEqual(p.freest_node(), p.NODES[0])
+
+    def test_the_loop_only_serves_the_list_and_waits_after_a_failure(self):
+        served = []
+
+        def serve(_, email, system, dry_run):
+            served.append(email)
+            raise OSError("broken")
+
+        rounds = iter([["bob@epitech.eu debian-13", "stranger@epitech.eu -", "eve@epitech.eu ?", "eve@epitech.eu debian-13 1007"], OSError("panel is down"), ["bob@epitech.eu debian-13"]])
+
+        def panel(_):
+            answer = next(rounds)
+            if isinstance(answer, OSError):
+                raise answer
+            return answer
+
+        def reinstall(_, email, system, vmid, dry_run):
+            served.append((email, system, vmid))
+
+        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, panel=panel, open_database=lambda _: self.db), mock.patch.object(
+            p.time, "sleep", side_effect=[None, None, KeyboardInterrupt]
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                p.main()
+        self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
+
+    def test_an_empty_database_stops_the_service(self):
+        with mock.patch.object(p, "DATA", self.enterContext(tempfile.TemporaryDirectory())):
+            with self.assertRaisesRegex(SystemExit, "knows no VM"):
+                p.main()
+
+    def test_the_database_of_the_old_service_is_read_as_it_is(self):
+        columns = [row[1] for row in self.db.execute("PRAGMA table_info(assignments)")]
+        self.assertEqual(columns, ["id", "user_id", "ipv4_address", "ipv6_address", "node", "vmid", "assigned_at"])
+
+
+if __name__ == "__main__":
+    unittest.main()

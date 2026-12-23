@@ -1,0 +1,142 @@
+{ pkgs }:
+# provision-fr-mlh1 with the orders that the panel really accepts over SSH, and a fake Proxmox:
+# a student gets the VM they have, another one a new VM, and a reinstallation keeps its number.
+let
+  inherit (pkgs) lib;
+  source = ../nixos-configurations/provision-fr-mlh1;
+  python = "${pkgs.python3}/bin/python3 -B";
+  keys = pkgs.runCommand "keys" { } ''
+    mkdir $out
+    for name in host panel; do ${pkgs.openssh}/bin/ssh-keygen -q -t ed25519 -N "" -C "" -f $out/$name; done
+  '';
+  proxmox = pkgs.writeText "proxmox.py" ''
+    import sys
+    from http.server import ThreadingHTTPServer
+    sys.path.insert(0, "${source}")
+    import provision as p, test_provision
+
+    class Server(ThreadingHTTPServer):
+        late = property(lambda _: None, lambda *_: None)  # here, the list is never late
+
+    s = Server(("", 8006), test_provision.Proxmox)
+    s.calls, s.broken, s.exitstatus = [], [], "OK"
+    s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
+    s.nodes = [{"node": n, "status": "online", "mem": 1, "maxmem": 10} for n in p.NODES]
+    s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": p.vm_name("ada@epitech.eu"), "status": "running", "pool": p.POOL,
+                    "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
+    s.serve_forever()
+  '';
+  # The part of the database of the panel that these orders use.
+  database = pkgs.writeText "panel.sql" ''
+    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
+    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT);
+    CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
+    INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
+  '';
+in
+pkgs.testers.runNixOSTest {
+  name = "provision";
+
+  nodes = {
+    outside = {
+      networking.firewall.enable = false;
+      networking.interfaces.eth1.ipv4.addresses = [
+        {
+          address = "191.96.88.69";
+          prefixLength = 32;
+        }
+      ];
+      services.openssh = {
+        enable = true;
+        hostKeys = lib.mkForce [ ];
+        extraConfig = ''
+          HostKey /etc/ssh/host
+          Match User pve-panel
+            ForceCommand ${pkgs.python3}/bin/python3 -I ${../nixos-configurations/panel-fr-mlh1/provisioning.py}
+        '';
+      };
+      environment.etc."ssh/host" = {
+        source = "${keys}/host";
+        mode = "0600";
+      };
+      users.users.pve-panel = {
+        isNormalUser = true;
+        openssh.authorizedKeys.keyFiles = [ "${keys}/panel.pub" ];
+      };
+      systemd.services.proxmox = {
+        wantedBy = [ "multi-user.target" ];
+        script = "${python} ${proxmox}";
+      };
+      environment.systemPackages = [ pkgs.sqlite ];
+    };
+
+    provision =
+      { nodes, ... }:
+      {
+        imports = [ ../nixos-configurations/provision-fr-mlh1/provision.nix ];
+        options.environment.persistence = lib.mkOption { type = lib.types.anything; };
+        options.sops = lib.mkOption { type = lib.types.anything; };
+        config = {
+          networking.interfaces.eth1.ipv4.routes = [
+            {
+              address = "191.96.88.69";
+              prefixLength = 32;
+            }
+          ];
+          programs.ssh.knownHosts.panel-fr-mlh1.publicKey = lib.mkForce (
+            builtins.readFile "${keys}/host.pub"
+          );
+          systemd.services.provision.environment.PVE_URL =
+            "http://${nodes.outside.networking.primaryIPAddress}:8006";
+          sops.secrets = {
+            pve_token.path = pkgs.writeText "pve_token" "t";
+            ssh_key.path = "${keys}/panel";
+            students.path = pkgs.writeText "students" "Ada@epitech.eu\nbob@epitech.eu\n";
+          };
+        };
+      };
+  };
+
+  testScript = ''
+    start_all()
+    outside.succeed("install -d -o pve-panel /var/lib/pve-panel && sqlite3 /var/lib/pve-panel/panel.db < ${database} && chown pve-panel /var/lib/pve-panel/panel.db")
+    outside.wait_for_open_port(22)
+    outside.wait_for_open_port(8006)
+    provision.wait_for_unit("multi-user.target")
+    provision.succeed("cp -r ${source} /tmp/source && cd /tmp/source && ${python} -m unittest 2>&1")
+
+    def sql(query):
+        return outside.succeed(f'sqlite3 /var/lib/pve-panel/panel.db "{query}"').split()
+    def wait(query, answer):
+        outside.wait_until_succeeds(f'[ "$(sqlite3 /var/lib/pve-panel/panel.db "{query}" | xargs)" = "{answer}" ]', timeout=60)
+
+    # Without the database, nothing starts and nothing is made.
+    assert provision.execute("systemctl is-active provision")[1].strip() == "inactive"
+    provision.fail("systemctl is-failed provision")
+    assert sql("SELECT * FROM vms") == []
+
+    provision.succeed("""cd /tmp/source && ${python} -c '
+    import provision as p
+    d = p.open_database("/tmp/infra.db")
+    d.execute("INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)", (p.user_id("ada@epitech.eu"), "10.40.20.1", "2a0c:b641:891:1::a", p.NODES[0], 1000))
+    d.commit()'
+    install -d -m 700 -o provision -g provision /var/lib/provision # in production, the persistence does it
+    install -m 600 -o provision -g provision /tmp/infra.db /var/lib/provision/
+    systemctl start provision""")
+
+    # Ada has a VM already. Bob must choose first. The stranger is not in the list.
+    wait("SELECT vmid, user_id FROM vms", "1000|1")
+    wait("SELECT id FROM users WHERE os = '''", "2")
+    sql("UPDATE users SET os = 'debian-13' WHERE id = 2; UPDATE vms SET reinstall = 'almalinux-10' WHERE vmid = 1000")
+    wait("SELECT vmid, user_id FROM vms WHERE reinstall IS NULL ORDER BY vmid", "1000|1 1001|2")
+    journal = provision.succeed("journalctl -u provision -o cat")
+    assert "stranger@epitech.eu: not in the list of students" in journal and "failed" not in journal, journal
+    assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal
+
+    # The secrets and the database are only for the service.
+    assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]
+    print(provision.succeed("systemd-analyze security provision --no-pager | tail -1"))
+    provision.succeed("systemctl restart provision && sleep 5 && systemctl is-active provision")
+    assert sql("SELECT COUNT(*) FROM vms") == ["2"]
+  '';
+}

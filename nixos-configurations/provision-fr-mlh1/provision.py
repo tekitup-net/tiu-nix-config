@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Give each student who signs in to the panel their VM: the one they have, or a new one
+with the system they choose there. Erase and make again the VM of those who ask for it.
+
+Every 30 seconds, ask the panel who is waiting. What failed is tried again where it stopped,
+and a restart loses nothing.
+"""
+
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PVE_URL = os.environ.get("PVE_URL", "https://pve.tekitup.net")
+PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
+DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
+SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
+INTERVAL = 30
+
+NODES = ["HV-MUL-TIU-ISLAND", "HV-MUL-TIU-MOUNTAIN", "HV-MUL-TIU-SEA"]
+STORAGE = "proxmox-storage"
+POOL = "customers"
+SYSTEMS = {"ubuntu-26.04", "debian-13", "almalinux-10"}  # the panel has the same list, see update-images.sh
+UNFINISHED = "provisioning"  # tag of a VM that is not ready yet
+IPV4 = ipaddress.ip_network("10.40.20.0/24")
+IPV4_GATEWAY = "10.40.20.254"
+IPV6 = ipaddress.ip_network("2a0c:b641:891:1::/64")
+IPV6_GATEWAY = "2a0c:b641:891:1::1"
+VM = {
+    "cores": 2,
+    "memory": 4096,
+    "cpu": "host",
+    "ostype": "l26",
+    "agent": "enabled=1",
+    "onboot": 1,
+    "scsihw": "virtio-scsi-single",
+    "serial0": "socket",
+    "vga": "serial0",
+    "virtio0": f"{STORAGE}:0,import-from={STORAGE}:import/%s.qcow2,iothread=1,discard=on,"
+    "mbps_rd=50,mbps_wr=50,iops_rd=1000,iops_wr=1000,iops_rd_max=2000,iops_wr_max=2000",
+    "ide2": f"{STORAGE}:cloudinit",
+    "boot": "order=virtio0",
+    "net0": "virtio,bridge=vmbr0,tag=4020,firewall=1,rate=6.25",
+    "nameserver": "2606:4700:4700::1111 2606:4700:4700::1001 1.1.1.1 1.0.0.1",
+    "ciuser": "student",
+    "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
+}
+DISK = 32  # GB
+MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
+FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
+# The group of the datacenter that keeps a student away from the others and from our networks,
+# and what it must block. Proxmox starts a VM whose group is missing, so we check it ourselves.
+ISOLATION = "student-isolation"
+BLOCKED = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", str(IPV6), "fe80::/10"}
+# From first to last.
+RULES = [
+    {"type": "out", "action": "DROP", "proto": "tcp", "dport": "25"},  # spam
+    {"type": "group", "action": ISOLATION, "iface": "net0"},
+    {"type": "in", "action": "ACCEPT", "proto": "tcp", "dport": "22,80,443"},
+    {"type": "in", "action": "ACCEPT", "proto": "icmp"},
+    {"type": "in", "action": "ACCEPT", "proto": "ipv6-icmp"},
+]
+
+
+class Refused(Exception):
+    """A human has to look at it."""
+
+
+def log(*words):
+    print(*words, flush=True)
+
+
+def secret(name):
+    with open(f"{SECRETS}/{name}") as file:
+        return file.read()
+
+
+def pve(method, path, **params):
+    """Call the API of Proxmox, and wait for the end of the task it starts."""
+    url, data = f"{PVE_URL}/api2/json{path}", urllib.parse.urlencode(params)
+    if method in ("GET", "DELETE"):
+        url, data = f"{url}?{data}", ""
+    headers = {"Authorization": f"PVEAPIToken={secret('pve_token').strip()}"}
+    request = urllib.request.Request(url, data.encode() or None, headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            result = json.load(answer)["data"]
+    except urllib.error.HTTPError as error:
+        raise OSError(f"{method} {path}: {error.code} {error.reason} {error.read(500).decode(errors='replace')}") from None
+    if isinstance(result, str) and result.startswith("UPID:"):
+        task = f"/nodes/{result.split(':')[1]}/tasks/{urllib.parse.quote(result, safe='')}/status"
+        deadline = time.monotonic() + 900
+        while (status := pve("GET", task))["status"] == "running":
+            if time.monotonic() > deadline:
+                raise OSError(f"{method} {path}: still running after 15 minutes")
+            time.sleep(2)
+        # "WARNINGS: 1" is a success with a remark.
+        if status["exitstatus"] != "OK" and not status["exitstatus"].startswith("WARNINGS"):
+            raise OSError(f"{method} {path}: {status['exitstatus']}")
+    return result
+
+
+def panel(*words):
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
+    command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise OSError(f"panel {words[0]}: {result.stderr.strip()[-300:]}")
+    return result.stdout.splitlines()
+
+
+def user_id(email):
+    return f"{email}@Microsoft-SSO"  # as Proxmox names them: the addresses in infra.db depend on it
+
+
+def vm_name(email):
+    return re.sub("[^A-Za-z0-9]", "-", user_id(email))[:63].strip("-")
+
+
+def open_database(path):
+    database = sqlite3.connect(path)
+    database.execute(
+        """CREATE TABLE IF NOT EXISTS assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT UNIQUE NOT NULL,
+            ipv4_address TEXT UNIQUE NOT NULL,
+            ipv6_address TEXT UNIQUE NOT NULL,
+            node TEXT NOT NULL,
+            vmid INTEGER UNIQUE NOT NULL,
+            assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    # What an erased VM was like, written before it is erased.
+    database.execute(
+        """CREATE TABLE IF NOT EXISTS reinstalls (
+            id INTEGER PRIMARY KEY,
+            vmid INTEGER NOT NULL,
+            kept TEXT NOT NULL,
+            started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            state TEXT NOT NULL DEFAULT 'started'
+        )"""
+    )
+    return database
+
+
+def find(database, email):
+    query = "SELECT vmid, ipv4_address, ipv6_address FROM assignments WHERE user_id = ? COLLATE NOCASE"
+    return database.execute(query, (user_id(email),)).fetchone()
+
+
+def reserve(database, email, node, guests):
+    """Keep a VM number and addresses for this student, for good."""
+    used = {row[0] for row in database.execute("SELECT ipv4_address FROM assignments")} | {IPV4_GATEWAY}
+    ipv4 = next((str(ip) for ip in IPV4.hosts() if str(ip) not in used), None)
+    if ipv4 is None:
+        raise Refused(f"no IPv4 address left in {IPV4}")
+    suffix = int(hashlib.sha256(user_id(email).encode()).hexdigest()[-16:], 16)
+    [last] = database.execute("SELECT COALESCE(MAX(vmid), 999) FROM assignments").fetchone()
+    vmid = last + 1
+    while vmid in guests:
+        vmid += 1
+    with database:
+        database.execute(
+            "INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)",
+            (user_id(email), ipv4, str(IPV6[suffix]), node, vmid),
+        )
+    return find(database, email)
+
+
+def freest_node():
+    nodes = [n for n in pve("GET", "/nodes") if n["node"] in NODES and n["status"] == "online"]
+    if not nodes:
+        raise OSError("no node is online")
+    return min(nodes, key=lambda n: n["mem"] / n["maxmem"])["node"]
+
+
+def check_isolation():
+    out = [r for r in pve("GET", f"/cluster/firewall/groups/{ISOLATION}") if r["type"] == "out" and r.get("enable")]
+    blocked = {net for r in out if r["action"] == "DROP" and not {"proto", "dport", "source"} & r.keys() for net in r.get("dest", "").split(",")}
+    if BLOCKED - blocked or any(r["action"] == "ACCEPT" for r in out):
+        raise Refused(f"the group {ISOLATION} does not block {sorted(BLOCKED - blocked)}, or accepts something: no new VM")
+
+
+def set_firewall(path, addresses):
+    """Set the whole firewall of a VM, and check it: Proxmox puts each new rule first."""
+    firewall = f"{path}/firewall"
+    pve("PUT", f"{firewall}/options", **FIREWALL)
+    if "ipfilter-net0" not in {s["name"] for s in pve("GET", f"{firewall}/ipset")}:
+        pve("POST", f"{firewall}/ipset", name="ipfilter-net0")
+    known = {ipaddress.ip_network(entry["cidr"]) for entry in pve("GET", f"{firewall}/ipset/ipfilter-net0")}
+    for address in addresses:
+        if ipaddress.ip_network(address) not in known:
+            pve("POST", f"{firewall}/ipset/ipfilter-net0", cidr=address)
+    for _ in pve("GET", f"{firewall}/rules"):
+        pve("DELETE", f"{firewall}/rules/0")
+    for rule in reversed(RULES):
+        pve("POST", f"{firewall}/rules", enable=1, **rule)
+    found = sorted(pve("GET", f"{firewall}/rules"), key=lambda rule: rule["pos"])
+    if [{key: str(rule.get(key)) for key in wanted} for rule, wanted in zip(found, RULES)] != RULES or len(found) != len(RULES):
+        raise Refused(f"{path}: the firewall is not what was asked, the VM stays off")
+    if not all(rule.get("enable") for rule in found):
+        raise Refused(f"{path}: a firewall rule is off, the VM stays off")
+
+
+def create(email, system, vmid, ipv4, ipv6, node, **kept):
+    tags = ";".join([UNFINISHED, *kept.pop("tags", [])])
+    log(f"{email}: creating VM {vmid} with {system} on {node} ({ipv4}, {ipv6})")
+    pve(
+        "POST",
+        f"/nodes/{node}/qemu",
+        vmid=vmid,
+        name=vm_name(email),
+        description=f"Student: {email}\n\nSystem: {system}\n\nIPv4: {ipv4}\n\nIPv6: {ipv6}",
+        pool=POOL,
+        tags=tags,
+        ipconfig0=f"ip={ipv4}/{IPV4.prefixlen},gw={IPV4_GATEWAY},ip6={ipv6}/{IPV6.prefixlen},gw6={IPV6_GATEWAY}",
+        **{**VM, "virtio0": VM["virtio0"] % system, **kept},
+    )
+    # The list of Proxmox is late: it may still miss this VM, or show the one just erased.
+    return {"vmid": vmid, "node": node, "name": vm_name(email), "status": "stopped", "tags": tags, "pool": POOL}
+
+
+def tags_of(guest):
+    return [tag for tag in re.split("[;, ]", guest.get("tags", "")) if tag]
+
+
+def finish(guest, addresses, disk=DISK):
+    """What is left between a new VM and a running one. Can be done twice."""
+    path = f"/nodes/{guest['node']}/qemu/{guest['vmid']}"
+    if guest["status"] != "running":
+        pve("PUT", f"{path}/resize", disk="virtio0", size=f"{disk}G")
+        check_isolation()
+        set_firewall(path, addresses)
+        pve("POST", f"{path}/status/start")
+    others = [tag for tag in tags_of(guest) if tag != UNFINISHED]
+    pve("PUT", f"{path}/config", **({"tags": ";".join(others)} if others else {"delete": "tags"}))
+
+
+def get_guests():
+    return {guest["vmid"]: guest for guest in pve("GET", "/cluster/resources", type="vm")}
+
+
+def serve(database, email, system, dry_run=False):
+    """Bring one student from "no VM in the panel" to "their VM in the panel"."""
+    guests, row = get_guests(), find(database, email)
+    if dry_run:
+        guest = guests.get(row[0]) if row else None
+        if guest is None:
+            log(f"{email}: would create a VM, system: {system}")
+        elif guest["name"].lower() != vm_name(email).lower():
+            log(f"{email}: would refuse, VM {row[0]} is named {guest['name']}")
+        else:
+            log(f"{email}: would give VM {row[0]}, pool {guest.get('pool', 'missing')}")
+        return
+    if row is None or row[0] not in guests:
+        if system == "-":
+            panel("offer", email)
+            log(f"{email}: may choose a system")
+            return
+        if system not in SYSTEMS:
+            raise Refused(f"the system {system} is unknown here")
+        check_isolation()
+        node = freest_node()
+        row = row or reserve(database, email, node, guests)
+        guests[row[0]] = create(email, system, *row, node)
+    vmid, *addresses = row
+    guest = guests[vmid]
+    # The number alone is not enough to hand over a machine: it could be someone else's.
+    if guest["name"].lower() != vm_name(email).lower():
+        raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(email)}: assign it by hand in the panel")
+    if UNFINISHED in tags_of(guest):
+        finish(guest, addresses)
+    if guest.get("pool") != POOL:
+        # Left to a human: the right to do it is the right to delete any VM.
+        raise Refused(f"VM {vmid} is not in the pool, on a node run: pveum pool modify {POOL} --vms {vmid}")
+    panel("assign", vmid, email)
+    log(f"{email}: VM {vmid} is in the panel")
+
+
+def reinstall(database, email, system, vmid, dry_run=False):
+    """Erase the VM of a student and make it again: same number, addresses, card and size."""
+    if system not in SYSTEMS:
+        raise Refused(f"the system {system} is unknown here")
+    row, guest = find(database, email), get_guests().get(vmid)
+    if row is None or row[0] != vmid:
+        raise Refused(f"VM {vmid} is not theirs in infra.db, it is not erased")
+    if guest and (guest["name"].lower() != vm_name(email).lower() or guest.get("pool") != POOL):
+        raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not erased")
+    if dry_run:
+        log(f"{email}: would erase VM {vmid} and install {system}")
+        return
+    _, *addresses = row
+    query = "SELECT id, kept, state FROM reinstalls WHERE vmid = ? AND state != 'told'"
+    running = database.execute(query, (vmid,)).fetchone()
+    if running is None:
+        check_isolation()
+        if guest is None:
+            raise Refused(f"VM {vmid} does not exist in Proxmox")
+        query = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 day')"
+        if database.execute(query).fetchone()[0] >= MAX_REINSTALLS:
+            raise Refused(f"already {MAX_REINSTALLS} reinstallations in a day, look at who asks for them")
+        config = pve("GET", f"/nodes/{guest['node']}/qemu/{vmid}/config")
+        if "firewall=1" not in config["net0"].split(","):
+            raise Refused(f"the network card of VM {vmid} has no firewall")
+        kept = {key: config[key] for key in ("cores", "memory", "net0") if key in config}
+        kept.update(node=guest["node"], tags=tags_of(guest), disk=max(DISK, round(guest["maxdisk"] / 2**30)))
+        with database:
+            database.execute("INSERT INTO reinstalls (vmid, kept) VALUES (?, ?)", (vmid, json.dumps(kept)))
+        running = database.execute("SELECT id, kept, state FROM reinstalls WHERE vmid = ? AND state = 'started'", (vmid,)).fetchone()
+    number, kept, state = running[0], json.loads(running[1]), running[2]
+    node, disk = kept.pop("node"), kept.pop("disk")
+    if state == "started":
+        if guest and UNFINISHED not in tags_of(guest):
+            log(f"{email}: erasing VM {vmid}")
+            path = f"/nodes/{guest['node']}/qemu/{vmid}"
+            if guest["status"] != "stopped":
+                pve("POST", f"{path}/status/stop")
+            pve("DELETE", path)
+            guest = None
+        finish(guest or create(email, system, *row, node, **kept), addresses, disk)
+        # From here, a new try must not erase the new VM.
+        with database:
+            database.execute("UPDATE reinstalls SET state = 'done' WHERE id = ?", (number,))
+    panel("reinstalled", vmid)
+    with database:
+        database.execute("UPDATE reinstalls SET state = 'told' WHERE id = ?", (number,))
+    log(f"{email}: VM {vmid} has a new system, {system}")
+
+
+def main(dry_run=False):
+    database = open_database(f"{DATA}/infra.db")
+    if not database.execute("SELECT COUNT(*) FROM assignments").fetchone()[0]:
+        # It would give the addresses of the VMs that exist to new students.
+        sys.exit(f"{DATA}/infra.db knows no VM: copy the real one there first")
+    failures, refused = {}, set()  # email: (tries, time of the next one)
+    while True:
+        try:
+            students = set(secret("students").lower().split())
+            waiting = [line.lower().split() for line in panel("list")]
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            log(f"cannot tell who is waiting: {error}")
+            waiting, students = [], set()
+        for email, system, *vmid in waiting:
+            if system == "?" and not dry_run:
+                continue  # the student has not chosen yet
+            if email not in students:
+                if email not in refused:
+                    log(f"{email}: not in the list of students, no VM")
+                refused.add(email)
+                continue
+            refused.discard(email)
+            tries, after = failures.get(email, (0, 0))
+            if time.monotonic() < after:
+                continue
+            try:
+                if vmid:
+                    reinstall(database, email, system, int(vmid[0]), dry_run)
+                else:
+                    serve(database, email, system, dry_run)
+                failures.pop(email, None)
+            except (OSError, Refused, LookupError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+                minutes = min(2**tries, 60)
+                failures[email] = tries + 1, time.monotonic() + 60 * minutes
+                log(f"{email}: failed, next try in {minutes} min: {error}")
+        if dry_run:
+            return
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main(dry_run="--dry-run" in sys.argv[1:])

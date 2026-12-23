@@ -91,6 +91,7 @@
               birdModule = self.nixosModules.bird;
               lookingGlassModule = self.nixosModules."looking-glass";
             };
+            provision = import ./nixos-tests/provision.nix { inherit pkgs; };
             web = import ./nixos-tests/web.nix { inherit pkgs self; };
             weathermap = import ./nixos-tests/weathermap.nix {
               inherit pkgs;
@@ -108,6 +109,7 @@
           noc-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           web-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           panel-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
+          provision-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };

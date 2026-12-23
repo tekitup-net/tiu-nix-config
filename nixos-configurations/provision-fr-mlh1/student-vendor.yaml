@@ -1,0 +1,35 @@
+#cloud-config
+# The same for every student and every system, no secret in it. Proxmox adds the name, user and addresses.
+packages:
+  - qemu-guest-agent
+
+write_files:
+  # The console of the panel opens a session without a password: only the owner of the VM
+  # and the admins can open it. SSH only accepts keys, nobody has a password.
+  - path: /etc/systemd/system/serial-getty@ttyS0.service.d/autologin.conf
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=-/sbin/agetty --autologin student --keep-baud 115200,57600,38400,9600 %I $TERM
+  - path: /etc/motd
+    content: |
+
+      TekitUp - your educational sandbox
+
+      To connect with SSH, first add your key here. If it is on GitHub (change NAME):
+        install -d -m 700 ~/.ssh
+        curl -fsS https://github.com/NAME.keys >> ~/.ssh/authorized_keys
+        chmod 600 ~/.ssh/authorized_keys
+      Then, from your computer: ssh student@ADDRESS, with the IPv6 address of this VM (ip -6 a).
+
+      Open from the Internet: SSH, HTTP and HTTPS, over IPv6.
+      No production, no sensitive data. Network traffic is filtered and analyzed.
+      Abuse suspends the account.
+
+runcmd:
+  - chmod -x /etc/update-motd.d/* || true
+  - rm -f /run/motd.dynamic
+  - systemctl daemon-reload
+  - systemctl enable serial-getty@ttyS0.service
+  - systemctl restart serial-getty@ttyS0.service
+  - systemctl start qemu-guest-agent.service
