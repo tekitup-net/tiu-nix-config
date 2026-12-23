@@ -128,6 +128,7 @@ pkgs.testers.runNixOSTest {
           environment = {
             INTERVAL = "2";
             BARK = "http://191.96.88.1:9100/push";
+            HOURS = "0-24"; # whatever the time the test runs at
           };
           wantedBy = lib.mkForce [ ];
         };
@@ -162,6 +163,7 @@ pkgs.testers.runNixOSTest {
           environment = {
             INTERVAL = "2";
             BARK = "http://191.96.88.1:9100/push";
+            HOURS = "0-24"; # whatever the time the test runs at
           };
           wantedBy = lib.mkForce [ ];
         };

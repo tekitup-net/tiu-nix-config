@@ -13,6 +13,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.client import HTTPException
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 import weathermap
 
@@ -23,6 +25,9 @@ RED, GREEN = 0xD92D20, 0x079455
 
 BARK = os.environ.get("BARK", "https://api.day.app/push")
 PAGER = "astreinte-6-pager"  # sound to import in the Bark app; without it the iPhone plays its own
+# Phones only make a sound from 8:00 to 23:00.
+HOURS = range(*map(int, os.environ.get("HOURS", "8-23").split("-")))
+PARIS = ZoneInfo("Europe/Paris")
 
 HOSTS = {
     "fr-par1 (IPv4)": "191.96.88.3",
@@ -189,6 +194,10 @@ def flush(webhook, waiting):
         del waiting[0]
 
 
+def is_day(now):
+    return datetime.fromtimestamp(now, PARIS).hour in HOURS
+
+
 class Phones:
     """Rings iPhones through Bark. The keys are secrets: who knows one can ring that iPhone."""
 
@@ -196,27 +205,34 @@ class Phones:
     def __init__(self, keys):
         self.keys = keys
         self.waiting = {}  # (alarm, key): minutes it lasted, None if it is still on
+        self.muted = set()  # (alarm, key) that came at night and are still on: they ring in the morning
 
-    def push(self, key, **content):
+    def push(self, key, now, **content):
+        if not is_day(now):
+            content = {"title": content["title"], "body": content["body"], "level": "passive"}  # no sound
         post(BARK, {"device_key": key, "group": "NOC", **content})
 
-    def notify(self, problems, most=8):
+    def notify(self, problems, now, most=8):
         """A plain notification, with the default sound. Not sent again if it fails: Discord has it."""
         more = [f"and {len(problems) - most} more"] if len(problems) > most else []
         title = "Problem" if len(problems) == 1 else f"{len(problems)} problems"
         for key in self.keys:
             try:
-                self.push(key, title=title, body="\n".join(problems[:most] + more))
+                self.push(key, now, title=title, body="\n".join(problems[:most] + more))
             except (OSError, HTTPException) as error:
                 failed("Bark", error)
 
-    def update(self, events):
+    def update(self, events, now):
         for alarm, minutes in events:
             for key in self.keys:
+                self.muted.discard((alarm, key))
                 if minutes is not None and self.waiting.get((alarm, key), 0) is None:
                     del self.waiting[alarm, key]  # over before it could ring
                 else:
                     self.waiting[alarm, key] = minutes
+        if is_day(now):
+            self.waiting |= dict.fromkeys(self.muted)
+            self.muted.clear()
         for (alarm, key), minutes in list(self.waiting.items()):
             if minutes is None:
                 # call: the sound loops for 30 seconds.
@@ -224,7 +240,9 @@ class Phones:
             else:
                 push = {"title": f"{alarm} is back", "body": f"It was down for {minutes:.0f} min."}
             try:
-                self.push(key, **push)
+                self.push(key, now, **push)
+                if minutes is None and not is_day(now):
+                    self.muted.add((alarm, key))
             except (OSError, HTTPException) as error:
                 failed("Bark", error)
                 code = getattr(error, "code", None)
@@ -252,6 +270,24 @@ def self_test():
     assert set(check_alarms(half).values()) == {True}
     assert check_alarms(half | {"fr-par1 (IPv6): not answering ping": False})["fr-par1"] is False
     assert set(check_alarms(dict.fromkeys(fine, False)).values()) == {None}
+
+    def paris(*when):
+        return datetime(*when, tzinfo=PARIS).timestamp()
+
+    if HOURS == range(8, 23):
+        assert [is_day(paris(2026, month, 1, hour, 59)) for month in (1, 7) for hour in (7, 8, 22, 23)] == [False, True, True, False] * 2
+        night, morning, sent = paris(2026, 1, 1, 3), paris(2026, 1, 1, 8), []
+        with mock.patch.object(sys.modules[__name__], "post", lambda _, push: sent.append((push["title"], push.get("level"), push.get("sound")))):
+            phones = Phones(["key"])
+            phones.update([("a", None), ("b", None)], night)
+            phones.notify(["c"], night)
+            phones.update([("b", 9)], night)
+            assert sent == [("a is down", "passive", None), ("b is down", "passive", None), ("Problem", "passive", None), ("b is back", "passive", None)], sent
+            sent.clear()
+            for now in (morning, morning + 60):
+                phones.update([], now)
+            phones.update([("a", 300)], morning + 120)
+            assert sent == [("a is down", "critical", PAGER), ("a is back", None, None)], sent
 
     everyone = {*ELSEWHERE, *MULHOUSE}
     assert check_mulhouse(everyone) == {"Mulhouse": True, "The NOC": True}
@@ -302,7 +338,8 @@ def watch_mulhouse(keys_file):
     tracker, phones = Tracker({"The NOC": 10}), Phones(read(keys_file))
     while True:
         started = time.monotonic()
-        phones.update(tracker.update(check_mulhouse(ping(ELSEWHERE + MULHOUSE)), time.time()))
+        now = time.time()
+        phones.update(tracker.update(check_mulhouse(ping(ELSEWHERE + MULHOUSE)), now), now)
         time.sleep(max(1, INTERVAL - (time.monotonic() - started)))
 
 
@@ -326,11 +363,11 @@ def main(webhook_file, keys_file):
             waiting += embeds(events, now)
             del waiting[:-200]
             flush(webhook, waiting)
-            phones.update(alarms.update(check_alarms(checks), now))
+            phones.update(alarms.update(check_alarms(checks), now), now)
             small = [problem for problem, minutes in events if minutes is None]
             # What comes along with something worse is only on Discord.
             if small and not alarms.bad:
-                phones.notify(small)
+                phones.notify(small, now)
             before = after
             time.sleep(max(1, INTERVAL - (time.monotonic() - started)))
 
