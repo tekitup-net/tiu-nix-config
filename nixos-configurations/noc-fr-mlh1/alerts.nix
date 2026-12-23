@@ -18,7 +18,7 @@ in
 {
   options.tiu.alerts.onlyMulhouse = lib.mkEnableOption "only watching Mulhouse, from outside, and ringing phones";
 
-  # Alerts on Discord, the worst also on iPhones through Bark. What is watched is listed in
+  # Alerts on Discord and on iPhones through Bark. What is watched is listed in
   # alerts.py. If all of Mulhouse is cut off the NOC can tell nobody: de-dus1 does.
   config.systemd.services.alerts = {
     description = "Alert about what is down";

@@ -1,6 +1,6 @@
 """Tell Discord when a router, a BGP session, a link or the website goes down, and when it is back.
 
-The worst of it also rings iPhones, through Bark. The NOC runs this, and de-dus1 runs the part
+iPhones get it too, through Bark: the worst rings, the rest is a plain notification. The NOC runs this, and de-dus1 runs the part
 that watches Mulhouse from outside (--watch-mulhouse)."""
 
 import json
@@ -22,6 +22,7 @@ BUSY = 0.8  # share of the capacity
 RED, GREEN = 0xD92D20, 0x079455
 
 BARK = os.environ.get("BARK", "https://api.day.app/push")
+PAGER = "astreinte-6-pager"  # sound to import in the Bark app; without it the iPhone plays its own
 
 HOSTS = {
     "fr-par1 (IPv4)": "191.96.88.3",
@@ -196,6 +197,19 @@ class Phones:
         self.keys = keys
         self.waiting = {}  # (alarm, key): minutes it lasted, None if it is still on
 
+    def push(self, key, **content):
+        post(BARK, {"device_key": key, "group": "NOC", **content})
+
+    def notify(self, problems, most=8):
+        """A plain notification, with the default sound. Not sent again if it fails: Discord has it."""
+        more = [f"and {len(problems) - most} more"] if len(problems) > most else []
+        title = "Problem" if len(problems) == 1 else f"{len(problems)} problems"
+        for key in self.keys:
+            try:
+                self.push(key, title=title, body="\n".join(problems[:most] + more))
+            except (OSError, HTTPException) as error:
+                failed("Bark", error)
+
     def update(self, events):
         for alarm, minutes in events:
             for key in self.keys:
@@ -205,12 +219,12 @@ class Phones:
                     self.waiting[alarm, key] = minutes
         for (alarm, key), minutes in list(self.waiting.items()):
             if minutes is None:
-                # No sound given: each phone plays the one chosen in its app, for 30 seconds.
-                push = {"title": f"{alarm} is down", "body": "Details are on Discord.", "level": "critical", "volume": "10", "call": "1"}
+                # call: the sound loops for 30 seconds.
+                push = {"sound": PAGER, "title": f"{alarm} is down", "body": "Details are on Discord.", "level": "critical", "volume": "10", "call": "1"}
             else:
                 push = {"title": f"{alarm} is back", "body": f"It was down for {minutes:.0f} min."}
             try:
-                post(BARK, {"device_key": key, "group": "NOC", **push})
+                self.push(key, **push)
             except (OSError, HTTPException) as error:
                 failed("Bark", error)
                 code = getattr(error, "code", None)
@@ -308,10 +322,15 @@ def main(webhook_file, keys_file):
             if before:
                 checks |= check_links(before, after)
             now = time.time()
-            waiting += embeds(tracker.update(checks, now), now)
+            events = tracker.update(checks, now)
+            waiting += embeds(events, now)
             del waiting[:-200]
             flush(webhook, waiting)
             phones.update(alarms.update(check_alarms(checks), now))
+            small = [problem for problem, minutes in events if minutes is None]
+            # What comes along with something worse is only on Discord.
+            if small and not alarms.bad:
+                phones.notify(small)
             before = after
             time.sleep(max(1, INTERVAL - (time.monotonic() - started)))
 

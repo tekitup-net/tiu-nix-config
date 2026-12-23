@@ -51,7 +51,7 @@ let
                 if push["device_key"] == "wrong":
                     return self.answer(400)
                 with open("/tmp/rings", "a") as file:
-                    file.write(f"{push['device_key']} {push.get('level')} {push['title']}\n")
+                    file.write(f"{push['device_key']} {push.get('sound')} {push['title']}\n")
                 return self.answer(200)
             if os.path.exists("/tmp/nodiscord"):
                 return self.answer(500)
@@ -222,27 +222,29 @@ pkgs.testers.runNixOSTest {
     print(posts)
     # One alert and one recovery each; the fake answers the same for the 4 BIRD routers.
     assert posts.count("RED **Smolder**") == 1 and posts.count("RED") == posts.count("GREEN") == 7, posts
-    # None of that is bad enough to ring, nor is a router that only lost IPv4.
+    # With the website down, the rest was not worth more than Discord.
+    assert rings() == [], rings()
+
+    # A router that only lost IPv4 is a plain notification.
     world.succeed("ip addr del 191.96.88.3/24 dev eth1")
     wait("RED **fr-par1 (IPv4)**")
-    world.sleep(6)
-    assert rings() == [], rings()
+    wait_ring("key1 None Problem", "key2 None Problem")
     world.succeed("ip addr del 2a0c:b641:890:ffff::3/64 dev eth1")
-    wait_ring("key1 critical fr-par1 is down", "key2 critical fr-par1 is down")
+    wait_ring("key1 astreinte-6-pager fr-par1 is down", "key2 astreinte-6-pager fr-par1 is down")
     world.succeed("ip addr add 191.96.88.3/24 dev eth1; ip addr add 2a0c:b641:890:ffff::3/64 dev eth1")
     wait_ring("key1 None fr-par1 is back", "key2 None fr-par1 is back")
 
     # Mulhouse is cut off: de-dus1 rings, the NOC sees everything down but stays quiet.
     world.succeed("ip addr del 191.96.88.2/24 dev eth1; ip addr del 191.96.88.64/24 dev eth1")
     noc.block()
-    wait_ring("key1 critical Mulhouse is down")
+    wait_ring("key1 astreinte-6-pager Mulhouse is down")
     noc.unblock()
     world.succeed("ip addr add 191.96.88.2/24 dev eth1; ip addr add 191.96.88.64/24 dev eth1")
     wait_ring("key1 None Mulhouse is back")
 
     # Only the NOC is down.
     noc.block()
-    wait_ring("key1 critical The NOC is down")
+    wait_ring("key1 astreinte-6-pager The NOC is down")
     noc.unblock()
     wait_ring("key1 None The NOC is back")
     world.sleep(8)
