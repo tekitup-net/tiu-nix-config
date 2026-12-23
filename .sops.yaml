@@ -8,6 +8,7 @@ keys:
   - &router_fr_mlh1 age15fg63mhaxh9wkhd48jxkhymhus3lly0wy7vl3q38cgwzeqgweclskmfmlz
   - &noc_fr_mlh1 age126sptqx3q0tcskcsc54qewh5pcp6vd4q6phvc5kqf6hrsjf7ydtsnfm9vc
   - &web_fr_mlh1 age1eu6g0rawg2tl9pfe23f303pv0jk7zk3ke9gnv2pvee06q4e2c3pqlc568m
+  - &panel_fr_mlh1 age1v5l95cg3ekgzxqe89aqhrrcmepxchvqrdtyjkhjsm5umxxlkvy6st9rtqe
 creation_rules:
   - path_regex: secrets/[^/]+\.(yaml|json|env|ini)$
     key_groups:
@@ -65,6 +66,13 @@ creation_rules:
     key_groups:
     - age:
       - *web_fr_mlh1
+      pgp:
+      - *alarsan68
+      - *vmbr0
+  - path_regex: secrets/panel-fr-mlh1/[^/]+\.(yaml|json|env|ini)$
+    key_groups:
+    - age:
+      - *panel_fr_mlh1
       pgp:
       - *alarsan68
       - *vmbr0

@@ -60,7 +60,7 @@ EDGE = [
     ("de-dus1", "ixFabric", "GRE", 1000, ["gretap_ixfabric"], [], (1170, 361), (1420, 361)),
     ("de-dus1", "Route64 (backup)", "GRE", 200, ["gre_route64"], [], (1170, 417), (1420, 417)),
     ("fr-mlh1", "BGP peers Mulhouse", "", 10000, ["peer_bentgnu", "peer_chrydel", "peer_vmbr0"], [], (710, 45), (420, 45)),
-    ("router-fr-mlh1", "TekitUp network", "", 10000, ["opnsense_wan", "vm_191_67", "vm_191_68", "vm_191_126"], [], (1230, 45), (1420, 45)),
+    ("router-fr-mlh1", "TekitUp network", "", 10000, ["opnsense_wan", "vm_191_67", "vm_191_68", "vm_191_69", "vm_191_126"], [], (1230, 45), (1420, 45)),
     ("fr-mrs1", "BGP peer Marseille", "", 1000, ["peer_mrssite"], [], (890, 625), (1080, 625)),
 ]
 

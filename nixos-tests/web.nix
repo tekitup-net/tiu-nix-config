@@ -1,12 +1,11 @@
 { pkgs, self }:
-# The web VM behind router-fr-mlh1, with the addresses, routes and VLAN of the real
-# configurations: a stranger must reach both sites, over IPv4 and IPv6. The addresses
-# without a machine must not loop between the router and OPNsense.
+# The web and panel VMs behind router-fr-mlh1, with the addresses, routes and VLANs of the
+# real configurations: a stranger must reach them over IPv4 and IPv6, and a student only
+# their own VM. The addresses without a machine must not loop between the router and OPNsense.
 let
   inherit (pkgs) lib;
   routerConfig = self.nixosConfigurations.router-fr-mlh1.config;
   router = routerConfig.systemd.network;
-  web = self.nixosConfigurations.web-fr-mlh1.config.systemd.network;
   vlan = name: {
     inherit (lib.findFirst (n: n.netdevConfig.Name == name) null (lib.attrValues router.netdevs))
       netdevConfig
@@ -17,6 +16,49 @@ let
     networking.useNetworkd = true;
     networking.useDHCP = false;
     networking.nftables.enable = true;
+  };
+  panelPackage = pkgs.callPackage ../nixos-configurations/panel-fr-mlh1/package.nix { };
+  vm = vlanId: host: module: {
+    imports = [
+      plain
+      module
+      {
+        options.environment.persistence = lib.mkOption { type = lib.types.anything; };
+        options.sops = lib.mkOption { type = lib.types.anything; };
+      }
+    ];
+    # In production, Proxmox tags the frames.
+    systemd.network = {
+      netdevs."20-uplink" = {
+        netdevConfig = {
+          Kind = "vlan";
+          Name = "uplink";
+        };
+        vlanConfig.Id = vlanId;
+      };
+      networks = {
+        "10-eth1" = {
+          matchConfig.Name = "eth1";
+          networkConfig.VLAN = [ "uplink" ];
+        };
+        "30-uplink" = {
+          matchConfig.Name = "uplink";
+          inherit (self.nixosConfigurations.${host}.config.systemd.network.networks."30-uplink")
+            networkConfig
+            addresses
+            routes
+            ;
+        };
+      };
+    };
+  };
+  sameNetwork = name: {
+    inherit (router.networks.${name})
+      matchConfig
+      networkConfig
+      addresses
+      routes
+      ;
   };
 in
 pkgs.testers.runNixOSTest {
@@ -39,12 +81,14 @@ pkgs.testers.runNixOSTest {
       };
       systemd.network = {
         netdevs."30-vm-191-68" = vlan "vm_191_68";
+        netdevs."30-vm-191-69" = vlan "vm_191_69";
         netdevs."30-opnsense-wan" = vlan "opnsense_wan";
         networks = {
           "10-trunk" = {
             matchConfig.Name = "eth1";
             networkConfig.VLAN = [
               "vm_191_68"
+              "vm_191_69"
               "opnsense_wan"
             ];
           };
@@ -55,22 +99,9 @@ pkgs.testers.runNixOSTest {
               { Address = "2001:db8::1/64"; }
             ];
           };
-          "30-vm-191-68" = {
-            inherit (router.networks."30-vm-191-68")
-              matchConfig
-              networkConfig
-              addresses
-              routes
-              ;
-          };
-          "30-opnsense-wan" = {
-            inherit (router.networks."30-opnsense-wan")
-              matchConfig
-              networkConfig
-              addresses
-              routes
-              ;
-          };
+          "30-vm-191-68" = sameNetwork "30-vm-191-68";
+          "30-vm-191-69" = sameNetwork "30-vm-191-69";
+          "30-opnsense-wan" = sameNetwork "30-opnsense-wan";
         };
       };
     };
@@ -110,31 +141,24 @@ pkgs.testers.runNixOSTest {
         };
       };
     };
-    web = {
-      imports = [
-        plain
-        { options.environment.persistence = lib.mkOption { type = lib.types.anything; }; }
-        ../nixos-configurations/web-fr-mlh1/web.nix
-      ];
-      # In production, Proxmox tags the frames.
-      systemd.network = {
-        netdevs."20-uplink" = {
-          netdevConfig = {
-            Kind = "vlan";
-            Name = "uplink";
-          };
-          vlanConfig.Id = 203;
-        };
-        networks = {
-          "10-eth1" = {
-            matchConfig.Name = "eth1";
-            networkConfig.VLAN = [ "uplink" ];
-          };
-          "30-uplink" = {
-            matchConfig.Name = "uplink";
-            inherit (web.networks."30-uplink") networkConfig addresses routes;
-          };
-        };
+    web = vm 203 "web-fr-mlh1" ../nixos-configurations/web-fr-mlh1/web.nix;
+    panel = {
+      imports = [ (vm 204 "panel-fr-mlh1" ../nixos-configurations/panel-fr-mlh1/panel.nix) ];
+      sops.secrets."panel.env".path = pkgs.writeText "panel.env" ''
+        JWT_SECRET=only-for-this-test-only-for-this-test
+        PVE_TOKEN_SECRET=x
+        INITIAL_ADMIN_PASSWORD=admin-password
+      '';
+      systemd.services.pve-panel.environment = {
+        PVE_URL = lib.mkForce "http://127.0.0.1:8006";
+        INITIAL_ADMIN_REQUIRE_2FA = lib.mkForce "false";
+      };
+      # The panel's own fake Proxmox: VM 101 is stopped, VM 102 is running.
+      systemd.services.proxmox = {
+        wantedBy = [ "multi-user.target" ];
+        script = ''
+          ${pkgs.nodejs_24}/bin/node -e 'import("${panelPackage}/lib/node_modules/pve-panel/test/support/mock-pve.mjs").then((m) => m.startMockPve({ port: 8006 }))'
+        '';
       };
     };
     stranger = {
@@ -155,6 +179,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
     import re
 
     start_all()
@@ -183,6 +208,65 @@ pkgs.testers.runNixOSTest {
     # The VM can reach the Internet, from its public addresses.
     web.succeed("ping -c1 -W2 198.51.100.2", "ping -c1 -W2 2001:db8::2")
     assert "src 191.96.88.68" in web.succeed("ip route get 198.51.100.2")
+
+    # The panel: the admin gives VM 101 to one student and VM 102 to another.
+    panel.wait_for_unit("nginx.service")
+    panel.wait_for_open_port(3001)
+    panel.wait_for_open_port(8006)
+
+    def call(machine, who, method, url, body=None, options=""):
+        data = f"-H 'content-type: application/json' -d '{json.dumps(body)}'" if body is not None else ""
+        out = machine.succeed(f"curl -sk -m 20 -w '\\n%{{http_code}}' -b /tmp/{who} -c /tmp/{who} -X {method} {data} {options} {url}")
+        text, code = out.rsplit("\n", 1)
+        return int(code), text
+
+    admin = "http://127.0.0.1:3001/api"
+    assert call(panel, "admin", "POST", f"{admin}/auth/login", {"email": "noc@tekitup.net", "password": "admin-password"})[0] == 200
+    for student, vmid in (("ada", 101), ("bob", 102)):
+        code, text = call(panel, "admin", "POST", f"{admin}/admin/users", {"email": f"{student}@example.org", "password": f"{student}-password"})
+        assert code == 201, text
+        code, text = call(panel, "admin", "PUT", f"{admin}/admin/vms/{vmid}", {"userId": json.loads(text)["id"]})
+        assert code == 200, text
+
+    site = "https://panel.tekitup.net"
+    for address in ("191.96.88.69", "[2a0c:b641:891:204::2]"):
+        to = f"--resolve '*:443:{address}' --resolve '*:80:{address}'"
+        stranger.wait_until_succeeds(f"curl -skf -m 10 {to} {site}/healthz", timeout=60)
+        assert "TekitUp" in call(stranger, "nobody", "GET", f"{site}/api/brand", options=to)[1]
+        assert call(stranger, "nobody", "GET", "http://panel.tekitup.net/", options=to)[0] == 301
+        assert call(stranger, "nobody", "GET", f"{site}/api/vms", options=to)[0] == 401
+        assert call(stranger, "ada", "GET", f"{site}/api/admin/users", options=to)[0] == 404
+        for port in (3000, 3001, 8006):
+            stranger.fail(f"curl -s -m 5 http://{address}:{port}/")
+
+        assert call(stranger, "ada", "POST", f"{site}/api/auth/login", {"email": "ada@example.org", "password": "ada-password"}, to)[0] == 200
+        code, text = call(stranger, "ada", "GET", f"{site}/api/vms", options=to)
+        assert code == 200 and [v["vmid"] for v in json.loads(text)] == [101], text
+        for method, path in (("GET", ""), ("POST", "/power/stop"), ("POST", "/console"), ("GET", "/snapshots")):
+            assert call(stranger, "ada", method, f"{site}/api/vms/102{path}", options=to)[0] == 404, path
+
+    code, text = call(stranger, "ada", "POST", f"{site}/api/vms/101/power/start", options=to)
+    assert code == 200, text
+
+    # The console goes through nginx, up to Proxmox.
+    assert call(stranger, "bob", "POST", f"{site}/api/auth/login", {"email": "bob@example.org", "password": "bob-password"}, to)[0] == 200
+    code, text = call(stranger, "bob", "POST", f"{site}/api/vms/102/console", options=to)
+    assert code == 200, text
+    session = json.loads(text)["session"]
+    upgrade = "-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='"
+    assert "RFB 003.008" in stranger.succeed(f"curl -sk --http1.1 -m 5 -N -b /tmp/bob {to} {upgrade} {site}/api/console/{session} | tr -d '\\0' || true")
+
+    # Changing the announced address does not give more tries.
+    wrong = {"email": "bob@example.org", "password": "wrong"}
+    codes = [call(stranger, "thief", "POST", f"{site}/api/auth/login", wrong, f"{to} -H 'X-Forwarded-For: 203.0.113.{i}'")[0] for i in range(12)]
+    assert codes[0] == 401 and codes[-1] == 429, codes
+
+    # The accounts survive a restart, and only the panel can read them.
+    panel.succeed("systemctl restart pve-panel")
+    panel.wait_for_open_port(3000)
+    assert call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[0] == 200
+    assert panel.succeed("stat -c '%U %a' /var/lib/pve-panel /var/lib/pve-panel/panel.db").split() == ["pve-panel", "700", "pve-panel", "600"]
+    print(panel.succeed("systemd-analyze security pve-panel --no-pager | tail -1; systemctl show pve-panel -p MemoryCurrent"))
 
     # OPNsense is reached from outside, and reaches the VM through the router.
     stranger.wait_until_succeeds("ping -c1 -W2 191.96.88.65 && ping -c1 -W2 2a0c:b641:891:200::65", timeout=60)

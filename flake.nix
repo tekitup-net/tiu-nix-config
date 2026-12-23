@@ -107,6 +107,7 @@
           router-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           noc-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           web-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
+          panel-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };

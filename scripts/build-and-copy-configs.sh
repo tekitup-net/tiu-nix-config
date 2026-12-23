@@ -13,6 +13,7 @@ hosts=(
   router-fr-mlh1
   noc-fr-mlh1
   web-fr-mlh1
+  panel-fr-mlh1
 )
 
 ips=(
@@ -23,6 +24,7 @@ ips=(
   191.96.88.64
   191.96.88.67
   191.96.88.68
+  191.96.88.69
 )
 
 installables=()
