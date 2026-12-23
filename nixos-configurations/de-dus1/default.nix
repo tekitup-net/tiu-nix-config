@@ -394,12 +394,13 @@ in
           nextHopSelf = "ibgp";
         }
         # Route64: last resort both ways, behind Servperso and Webconex. Out, the
-        # preference is below iBGP (80) and par1's Webconex (70); in, a longer path
-        # than Webconex's. Some networks may still pick it to reach us.
+        # preference is below iBGP (80) and par1's Webconex (70). In, it only gets the
+        # /44: the /48s announced to the others are more specific and win everywhere.
+        # A longer path was not enough, Orange still came in through this 200M tunnel.
         {
           protocolName = "BGP_Route64_V6";
           receiveLimit = 500000;
-          exportPrepend = 3;
+          exportLine = "export where net = MY_IPV6_NET && source = RTS_STATIC;";
           preference = 60;
           localOnly = true;
           local = "2a11:6c7:f00:ca::2";
