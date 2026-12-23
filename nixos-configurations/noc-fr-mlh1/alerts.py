@@ -42,12 +42,12 @@ SESSION = re.compile(r"^(\w+) +BGP +\S+ +(\w+) ", re.M)
 def check_hosts():
     result = subprocess.run(["fping", "-r2", "-t1000", *HOSTS.values()], capture_output=True, text=True)
     alive = {line.split()[0] for line in result.stdout.splitlines() if line.endswith("is alive")}
-    return {f"{name} : ne répond plus au ping": address in alive for name, address in HOSTS.items()}
+    return {f"{name}: not answering ping": address in alive for name, address in HOSTS.items()}
 
 
 def check_sessions(answers):
     return {
-        f"{router} : session BGP {name} coupée": state == "up"
+        f"{router}: BGP session {name} down": state == "up"
         for router, text in answers.items()
         for name, state in SESSION.findall(text or "")
         if name not in IGNORED_SESSIONS
@@ -62,11 +62,11 @@ def check_links(before, after):
         *weathermap.to_neighbours(before, after, tunnels + weathermap.PORTS),
     ]
     for a, b, note, capacity, forth, back, *_ in links:
-        name = f"Lien {a} – {b}" + (f" ({note})" if note else "")
-        backup = ", le trafic passe par le secours" if note == "GRE over IPv4" else ""
+        name = f"Link {a} – {b}" + (f" ({note})" if note else "")
+        backup = ", traffic is on the backup" if note == "GRE over IPv4" else ""
         known = None not in (forth, back)
-        checks[f"{name} : coupé{backup}"] = forth > 0 and back > 0 if known else None
-        checks[f"{name} : chargé à plus de {BUSY:.0%}"] = max(forth, back) < BUSY * capacity * 1e6 if known else None
+        checks[f"{name}: down{backup}"] = forth > 0 and back > 0 if known else None
+        checks[f"{name}: over {BUSY:.0%} of its capacity"] = max(forth, back) < BUSY * capacity * 1e6 if known else None
     return checks
 
 
@@ -86,7 +86,7 @@ class Tracker:
             rounds, since = self.bad.get(problem, (0, now))
             if fine:
                 if rounds >= ROUNDS:
-                    messages.append(f"🟢 Rétabli après {(now - since) / 60:.0f} min — {problem}")
+                    messages.append(f"🟢 Recovered after {(now - since) / 60:.0f} min — {problem}")
                 self.bad.pop(problem, None)
             else:
                 self.bad[problem] = (rounds + 1, since)
@@ -130,7 +130,7 @@ def self_test():
     tracker = Tracker()
     rounds = [True, False, False, True, False, None, False, False, False, True, True]
     got = [tracker.update({"x": fine}, minute * 60) for minute, fine in enumerate(rounds)]
-    assert got == [[]] * 7 + [["🔴 x"], [], ["🟢 Rétabli après 5 min — x"], []], got
+    assert got == [[]] * 7 + [["🔴 x"], [], ["🟢 Recovered after 5 min — x"], []], got
     assert tracker.update({"y": False}, 0) == [] and tracker.update({}, 60) == []
 
     text = (
@@ -141,7 +141,7 @@ def self_test():
         "BGP_IXFABRIC_RS1_V6 BGP        ---        start  2026-12-16 16:54:16  Idle          \n"
     )
     got = check_sessions({"r": text, "gone": None})
-    assert got == {"r : session BGP BGP_A_V4 coupée": True, "r : session BGP BGP_B_V6 coupée": False}, got
+    assert got == {"r: BGP session BGP_A_V4 down": True, "r: BGP session BGP_B_V6 down": False}, got
 
     nothing = dict.fromkeys(weathermap.ROUTERS)
     assert set(check_links(nothing, nothing).values()) == {None}
@@ -150,9 +150,9 @@ def self_test():
     later["fr-par1"] = (60, {("ens18", "receive", "bytes"): 7e9, ("ens18", "transmit", "bytes"): 1.0})
     silent["fr-par1"] = (0, {("ens18", "receive", "bytes"): 0, ("ens18", "transmit", "bytes"): 0})
     got = check_links(silent, later)
-    assert got["Lien fr-par1 – Webconex (ens18) : coupé"] is True
-    assert got["Lien fr-par1 – Webconex (ens18) : chargé à plus de 80%"] is False
-    assert got["Lien fr-par1 – fr-mlh1 (GRE over IPv4) : coupé, le trafic passe par le secours"] is False
+    assert got["Link fr-par1 – Webconex (ens18): down"] is True
+    assert got["Link fr-par1 – Webconex (ens18): over 80% of its capacity"] is False
+    assert got["Link fr-par1 – fr-mlh1 (GRE over IPv4): down, traffic is on the backup"] is False
 
     posts = list(batches(["m" * 99] * 50))
     assert [len(p) for p in posts] == [1900, 1900, 1200] and sum(p.count("\n") for p in posts) == 50

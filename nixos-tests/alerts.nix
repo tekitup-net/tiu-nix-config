@@ -126,18 +126,18 @@ pkgs.testers.runNixOSTest {
     world.fail("test -e /tmp/posts")
 
     world.succeed("ip addr del 191.96.88.126/24 dev eth1; echo BGP_Webconex_V4 > /tmp/idle; echo gre_fr_mlh1_v4 > /tmp/cut")
-    wait("🔴 Smolder : ne répond plus au ping")
-    wait("🔴 fr-par1 : session BGP BGP_Webconex_V4 coupée")
-    wait("🔴 Lien fr-par1 – fr-mlh1 (GRE over IPv4) : coupé, le trafic passe par le secours")
+    wait("🔴 Smolder: not answering ping")
+    wait("🔴 fr-par1: BGP session BGP_Webconex_V4 down")
+    wait("🔴 Link fr-par1 – fr-mlh1 (GRE over IPv4): down, traffic is on the backup")
 
     # It ends while Discord is out of reach: the message comes later.
     world.succeed("touch /tmp/nodiscord; rm /tmp/idle /tmp/cut; ip addr add 191.96.88.126/24 dev eth1")
     world.sleep(10)
     world.fail("grep 🟢 /tmp/posts")
     world.succeed("rm /tmp/nodiscord")
-    wait("— Smolder : ne répond plus au ping")
-    wait("— fr-par1 : session BGP BGP_Webconex_V4 coupée")
-    wait("— Lien fr-par1 – fr-mlh1 (GRE over IPv4)")
+    wait("— Smolder: not answering ping")
+    wait("— fr-par1: BGP session BGP_Webconex_V4 down")
+    wait("— Link fr-par1 – fr-mlh1 (GRE over IPv4)")
 
     world.sleep(8)
     posts = world.succeed("cat /tmp/posts")
