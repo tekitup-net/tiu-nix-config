@@ -1,4 +1,9 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   url = "panel.tekitup.net";
 in
@@ -35,6 +40,8 @@ in
       OIDC_BUTTON_LABEL = "Sign in with Microsoft";
       OIDC_ALLOWED_DOMAINS = "epitech.eu";
       OIDC_REQUIRE_VERIFIED_EMAIL = "false";
+      # Anyone at Epitech gets an empty account. vm-creator only gives a VM to its own list.
+      OIDC_AUTO_CREATE = "true";
       PASSWORD_LOGIN_CUSTOMER = "false";
     };
     serviceConfig = {
@@ -75,8 +82,21 @@ in
   users.users.pve-panel = {
     isSystemUser = true;
     group = "pve-panel";
+    shell = pkgs.bash; # sshd needs one to run the command below
+    openssh.authorizedKeys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL1Gi3a4OHlJdIrXBVIdvmKsLkC3XAS2pUYTHG2WjEDq provision@vm-creator"
+    ];
   };
   users.groups.pve-panel = { };
+
+  # vm-creator asks who has no VM and gives them one. Its key can do nothing else.
+  services.openssh.extraConfig = lib.mkAfter ''
+    Match User pve-panel
+      ForceCommand ${pkgs.python3}/bin/python3 -I ${./provisioning.py}
+      DisableForwarding yes
+      PermitTTY no
+      PermitUserRC no
+  '';
 
   sops.secrets."panel.env" = {
     sopsFile = ../../secrets/panel-fr-mlh1/panel.env;

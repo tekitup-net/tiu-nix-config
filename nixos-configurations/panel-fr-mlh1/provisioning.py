@@ -1,0 +1,34 @@
+"""What vm-creator may ask over SSH: who waits for a VM or a new system, and to say that it is done."""
+
+import json
+import os
+import sqlite3
+import sys
+
+words = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
+database = sqlite3.connect("file:/var/lib/pve-panel/panel.db?mode=rw", uri=True, timeout=20, isolation_level=None)
+WAITING = "NOT is_admin AND NOT deleting AND NOT EXISTS (SELECT 1 FROM vms WHERE user_id = users.id)"
+
+if words == ["list"]:
+    # The system: "-" before the offer, "?" before the choice.
+    for email, system in database.execute(f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"):
+        print(email, "-" if system is None else system or "?")
+    reinstalls = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"
+    for row in database.execute(reinstalls):
+        print(*row)
+elif len(words) == 2 and words[0] == "offer":
+    database.execute(f"UPDATE users SET os = '' WHERE email = ? AND os IS NULL AND {WAITING}", (words[1],))
+elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
+    vmid, email = int(words[1]), words[2]
+    # Only a VM that nobody has, only to a student who has none.
+    done = database.execute(
+        f"INSERT OR IGNORE INTO vms (vmid, user_id) SELECT ?, id FROM users WHERE email = ? AND {WAITING}", (vmid, email)
+    ).rowcount
+    if not done:
+        sys.exit("refused: the VM is taken, or the student is unknown or has one")
+    detail = json.dumps({"email": email})
+    database.execute("INSERT INTO audit_log (vmid, action, detail) VALUES (?, 'vm_creator_assign', ?)", (vmid, detail))
+elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
+    database.execute("UPDATE vms SET reinstall = NULL, ostype = NULL WHERE vmid = ?", (int(words[1]),))
+else:
+    sys.exit("refused: list, offer EMAIL, assign VMID EMAIL, or reinstalled VMID")

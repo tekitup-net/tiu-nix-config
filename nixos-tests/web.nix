@@ -17,6 +17,11 @@ let
     networking.useDHCP = false;
     networking.nftables.enable = true;
   };
+  # What vm-creator uses to talk to the panel, made for this test.
+  key = pkgs.runCommand "key" { } ''
+    mkdir $out
+    ${pkgs.openssh}/bin/ssh-keygen -q -t ed25519 -N "" -f $out/key
+  '';
   panelPackage = pkgs.callPackage ../nixos-configurations/panel-fr-mlh1/package.nix { };
   vm = vlanId: host: module: {
     imports = [
@@ -144,6 +149,8 @@ pkgs.testers.runNixOSTest {
     web = vm 203 "web-fr-mlh1" ../nixos-configurations/web-fr-mlh1/web.nix;
     panel = {
       imports = [ (vm 204 "panel-fr-mlh1" ../nixos-configurations/panel-fr-mlh1/panel.nix) ];
+      services.openssh.enable = true;
+      users.users.pve-panel.openssh.authorizedKeys.keyFiles = [ "${key}/key.pub" ];
       sops.secrets."panel.env".path = pkgs.writeText "panel.env" ''
         JWT_SECRET=only-for-this-test-only-for-this-test
         PVE_TOKEN_SECRET=x
@@ -268,6 +275,65 @@ pkgs.testers.runNixOSTest {
     assert call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[0] == 200
     assert panel.succeed("stat -c '%U %a' /var/lib/pve-panel /var/lib/pve-panel/panel.db").split() == ["pve-panel", "700", "pve-panel", "600"]
     print(panel.succeed("systemd-analyze security pve-panel --no-pager | tail -1; systemctl show pve-panel -p MemoryCurrent"))
+
+    # vm-creator: who has no VM, one VM for them, and nothing else.
+    stranger.succeed("install -m 600 ${key}/key /tmp/key")
+
+    def order(words, options=""):
+        return f"ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no {options} pve-panel@191.96.88.69 {words} </dev/null"
+
+    assert stranger.succeed(order("list")) == ""
+    code, text = call(panel, "admin", "POST", f"{admin}/admin/users", {"email": "Eve@example.org", "password": "eve-password"})
+    assert code == 201, text
+    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org -"
+
+    # Nothing to choose before the offer, one choice after it, and only for a student without a VM.
+    assert call(stranger, "eve", "POST", f"{site}/api/auth/login", {"email": "eve@example.org", "password": "eve-password"}, to)[0] == 200
+    def account(who):
+        code, text = call(stranger, who, "GET", f"{site}/api/account", options=to)
+        assert code == 200, text
+        return json.loads(text)
+    def choose(who, system):
+        return call(stranger, who, "POST", f"{site}/api/system", {"system": system}, to)[0]
+    assert account("eve")["systems"] is None and choose("eve", "debian-13") == 409
+    stranger.succeed(order("offer eve@example.org"), order("offer bob@example.org"))
+    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org ?"
+    assert set(account("eve")["systems"]) == {"ubuntu-26.04", "debian-13", "almalinux-10"}
+    assert account("bob")["systems"] is None and choose("bob", "debian-13") == 409
+    assert choose("nobody", "debian-13") == 401 and choose("eve", "windows") == 400
+    assert choose("eve", "debian-13") == 202 and choose("eve", "ubuntu-26.04") == 409
+    stranger.succeed(order("offer eve@example.org"))  # does not take the choice back
+    assert account("eve")["system"] == "Debian 13" and account("eve")["systems"] is None
+    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org debian-13"
+
+    stranger.fail(order("assign 101 eve@example.org"))  # the VM of Ada
+    stranger.fail(order("assign 103 bob@example.org"))  # Bob has one
+    stranger.fail(order("assign 103 noc@tekitup.net"))  # an admin
+    stranger.fail(order("assign 103 nobody@example.org"))
+    for words in ("", "id", "bash", "'list; id'", "'assign 1;id eve@example.org'"):
+        assert "uid=" not in stranger.fail(order(words) + " 2>&1"), words
+    stranger.fail(order("list", "-W 127.0.0.1:3001"))
+    stranger.fail("sftp -b /dev/null -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no pve-panel@191.96.88.69")
+    stranger.succeed(order("assign 103 eve@example.org"))
+    assert stranger.succeed(order("list")) == ""
+    text = panel.succeed("${pkgs.sqlite}/bin/sqlite3 /var/lib/pve-panel/panel.db 'SELECT vmid, email FROM vms JOIN users ON users.id = user_id ORDER BY vmid; SELECT detail FROM audit_log WHERE vmid = 103'").lower().split()
+    assert text[:3] == ["101|ada@example.org", "102|bob@example.org", "103|eve@example.org"], text
+    assert json.loads(" ".join(text[3:])) == {"email": "eve@example.org"}, text
+
+    # A student may ask for a new system on their own VM, which is then left alone until it is done.
+    def reinstall(who, vmid, system):
+        return call(stranger, who, "POST", f"{site}/api/vms/{vmid}/system", {"system": system}, to)[0]
+    assert reinstall("ada", 102, "debian-13") == 404 and reinstall("nobody", 101, "debian-13") == 401
+    assert reinstall("ada", 101, "windows") == 400 and stranger.succeed(order("list")) == ""
+    assert reinstall("ada", 101, "almalinux-10") == 202
+    assert reinstall("ada", 101, "debian-13") == 409
+    assert call(stranger, "ada", "POST", f"{site}/api/vms/101/power/start", options=to)[0] == 409
+    assert stranger.succeed(order("list")).strip() == "ada@example.org almalinux-10 101"
+    [vm] = json.loads(call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[1])
+    assert vm["state"] == "creating" and vm["progress"] == "Reinstalling with AlmaLinux 10", vm
+    stranger.succeed(order("reinstalled 101"))
+    assert stranger.succeed(order("list")) == ""
+    assert call(stranger, "ada", "GET", f"{site}/api/vms/101", options=to)[0] == 200
 
     # OPNsense is reached from outside, and reaches the VM through the router.
     stranger.wait_until_succeeds("ping -c1 -W2 191.96.88.65 && ping -c1 -W2 2a0c:b641:891:200::65", timeout=60)
