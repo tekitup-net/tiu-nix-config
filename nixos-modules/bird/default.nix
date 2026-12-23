@@ -80,6 +80,25 @@ let
 
     '';
 
+  upstreamIPv6ImportChecks = ''
+    if net = ::/0 then reject;
+    if is_my_net() then reject;
+    if net.len > 48 then reject;
+    if !is_valid_network() then reject;
+    if is_bogon_as_path() then reject;
+  '';
+
+  # A localOnly peer (IPv6 only) is this router's last resort. Over iBGP its routes
+  # would beat another router's own backup transit, whose preference is below iBGP.
+  # NO_ADVERTISE keeps BIRD from exporting them to any BGP session.
+  upstreamIPv6LocalOnlyFilter = ''
+    filter filter_from_upstream_ipv6_local_only {
+    ${upstreamIPv6ImportChecks}
+        bgp_community.add((65535, 65282));
+        accept;
+    }
+  '';
+
   commonBgpOptions =
     peer:
     let
@@ -101,7 +120,13 @@ let
       family = familyName peer.family;
       addPaths = peer ? addPathsTx && peer.addPathsTx;
       nextHopSelf = if (peer ? nextHopSelf) then "next hop self ${peer.nextHopSelf};" else "";
-      importLine = peer.importLine or (upstreamImportLine family);
+      importLine =
+        peer.importLine or (
+          if peer.localOnly or false then
+            "import filter filter_from_upstream_${family}_local_only;"
+          else
+            upstreamImportLine family
+        );
       exportLine =
         peer.exportLine or "export filter ${upstreamExportFilterName (peer.exportPrepend or 0)};";
       keepFiltered = importLine != "import none;";
@@ -820,14 +845,11 @@ let
             }
 
             filter filter_from_upstream_ipv6 {
-                if net = ::/0 then reject;
-                if is_my_net() then reject;
-                if net.len > 48 then reject;
-                if !is_valid_network() then reject;
-                if is_bogon_as_path() then reject;
+      ${upstreamIPv6ImportChecks}
                 accept;
             }
 
+      ${lib.optionalString (lib.any (peer: peer.localOnly or false) b.externalPeers) upstreamIPv6LocalOnlyFilter}
       ${ibgpFilters}
             filter filter_to_route_collector_scrub_private_asn {
                 if !is_valid_network() then reject;
@@ -1110,6 +1132,7 @@ let
     "exportLine"
     "exportPrepend"
     "importLocalPref"
+    "localOnly"
     "preference"
     "receiveLimit"
     "vrf"

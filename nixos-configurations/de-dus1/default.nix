@@ -134,11 +134,19 @@ in
             Metric = 5;
             Destination = "194.28.99.186/32";
           }
+          # Same for the Route64 tunnel.
+          {
+            Gateway = "194.28.99.222";
+            PreferredSource = "194.28.99.203";
+            Metric = 5;
+            Destination = "45.153.82.87/32";
+          }
         ];
         networkConfig.Tunnel = [
           "ip6tnl_fr_mlh1"
           "ip6tnl_fr_par1"
           "gretap_ixfabric"
+          "gre_route64"
         ];
       };
 
@@ -159,6 +167,17 @@ in
           }
           { Address = "2a0e:8f01:1000:46::189/64"; }
         ];
+      };
+
+      "30-route64" = {
+        matchConfig.Name = "gre_route64";
+        # 1500 - 20 IPv4 - 4 GRE, as set on their side.
+        linkConfig.MTUBytes = 1476;
+        networkConfig = {
+          VRF = "vrf-inet";
+          IPv6AcceptRA = false;
+        };
+        addresses = [ { Address = "2a11:6c7:f00:ca::2/64"; } ];
       };
 
       "30-locix-dus" = {
@@ -190,6 +209,20 @@ in
       };
     };
 
+    # Route64 (AS212895), tunnel #60876 to r4-fra-de: free IPv6 transit, 200 Mbit/s.
+    netdevs."30-route64" = {
+      netdevConfig = {
+        Kind = "gre";
+        Name = "gre_route64";
+        Description = "Route64 Frankfurt (r4-fra-de)";
+      };
+      tunnelConfig = {
+        Local = "194.28.99.203";
+        Remote = "45.153.82.87";
+        TTL = 64;
+      };
+    };
+
     # fr-mrs1 sits behind its hoster's IPv4-only NAT: GRE cannot reach it, so
     # WireGuard over UDP, which mrs1 opens and keeps alive. No Endpoint here.
     netdevs."30-wg-fr-mrs1" = {
@@ -216,7 +249,10 @@ in
     };
 
     mssClamp = {
-      extraInterfaces = [ "wg_fr_mrs1" ];
+      extraInterfaces = [
+        "wg_fr_mrs1"
+        "gre_route64"
+      ];
       # 60 bytes of IPv4/UDP/WireGuard, plus the 20 kept below the 1440 MTU.
       encapsulationOverheadBytes = 80;
     };
@@ -356,6 +392,21 @@ in
           remoteAs = 34872;
           family = "ipv6";
           nextHopSelf = "ibgp";
+        }
+        # Route64: last resort both ways, behind Servperso and Webconex. Out, the
+        # preference is below iBGP (80) and par1's Webconex (70); in, a longer path
+        # than Webconex's. Some networks may still pick it to reach us.
+        {
+          protocolName = "BGP_Route64_V6";
+          receiveLimit = 500000;
+          exportPrepend = 3;
+          preference = 60;
+          localOnly = true;
+          local = "2a11:6c7:f00:ca::2";
+          neighbor = "2a11:6c7:f00:ca::1";
+          external = true;
+          remoteAs = 212895;
+          family = "ipv6";
         }
         # ixFabric Duesseldorf route server (rs1.dus.de), over gretap_ixfabric.
         {

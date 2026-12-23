@@ -1,7 +1,8 @@
 { pkgs, birdModule }:
 # What the backbone profile announces to transit, and what it accepts from it.
-# One neighbour runs three roles on separate addresses: transit A (AS1000),
+# One neighbour runs these roles on separate addresses: transit A (AS1000),
 # transit B (AS1001) carrying a "full table" route, and a private-AS customer.
+# It is also an iBGP peer; transit B is localOnly in IPv6, so iBGP must not see it.
 let
   lan = {
     router4 = "10.9.0.1";
@@ -10,6 +11,7 @@ let
     transitA6 = "fd09::2";
     transitB4 = "10.9.0.3";
     transitB6 = "fd09::3";
+    ibgp6 = "fd09::5";
     # Its own link, as in production: on the transit link the router would pass
     # the customer's address on as a third-party next hop.
     routerCustomer4 = "10.9.1.1";
@@ -94,12 +96,18 @@ pkgs.testers.runNixOSTest {
             bfd.enable = false;
             directInterface = "eth1";
             babelInterfaces = [ ];
-            iBgpPeers = [ ];
+            iBgpPeers = [
+              {
+                protocolName = "iBGP_TEST";
+                neighbor = lan.ibgp6;
+                bfd = false;
+              }
+            ];
             externalPeers = [
               (transit "TRANSIT_A_V4" lan.router4 lan.transitA4 1000 "ipv4")
               (transit "TRANSIT_A_V6" lan.router6 lan.transitA6 1000 "ipv6")
               (transit "TRANSIT_B_V4" lan.router4 lan.transitB4 1001 "ipv4")
-              (transit "TRANSIT_B_V6" lan.router6 lan.transitB6 1001 "ipv6")
+              (transit "TRANSIT_B_V6" lan.router6 lan.transitB6 1001 "ipv6" // { localOnly = true; })
             ];
             routeCollectors = [ ];
             locix = {
@@ -169,7 +177,14 @@ pkgs.testers.runNixOSTest {
           ipv6.addresses = map (address: {
             inherit address;
             prefixLength = 64;
-          }) [ lan.transitA6 lan.transitB6 ];
+          }) [ lan.transitA6 lan.transitB6 lan.ibgp6 ];
+          ipv6.routes = [
+            {
+              address = "2a0c:b641:890:ffff::1";
+              prefixLength = 128;
+              via = lan.router6;
+            }
+          ];
         };
         networking.interfaces.eth2 = {
           ipv4.addresses = [
@@ -197,6 +212,7 @@ pkgs.testers.runNixOSTest {
             ipv4 table ta4; ipv6 table ta6;
             ipv4 table tb4; ipv6 table tb6;
             ipv4 table tc4; ipv6 table tc6;
+            ipv4 table ti4; ipv6 table ti6;
 
             # Transit A tries to hijack a customer /48 and our aggregate.
             protocol static hijack4 { ipv4 { table ta4; }; route 191.96.88.0/24 unreachable; }
@@ -233,6 +249,12 @@ pkgs.testers.runNixOSTest {
                 local ${lan.transitB6} as 1001; neighbor ${lan.router6} as 208674;
                 ipv6 { table tb6; import all; export where source = RTS_STATIC; };
             }
+            protocol bgp ibgp from to_router {
+                local ${lan.ibgp6} as 208674; neighbor 2a0c:b641:890:ffff::1 as 208674;
+                multihop;
+                ipv4 { table ti4; import all; export none; extended next hop on; };
+                ipv6 { table ti6; import all; export none; };
+            }
             protocol bgp customer_v4 from to_router {
                 local ${lan.customer4} as 4200000001; neighbor ${lan.routerCustomer4} as 208674;
                 ipv4 { table tc4; import all; export where source = RTS_STATIC; };
@@ -249,7 +271,7 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     start_all()
     for proto in ("transit_a_v4", "transit_a_v6", "transit_b_v4", "transit_b_v6",
-                  "customer_v4", "customer_v6"):
+                  "customer_v4", "customer_v6", "ibgp"):
         neighbour.wait_until_succeeds(
             f"birdc show protocols {proto} | grep -q Established", timeout=120)
 
@@ -287,5 +309,12 @@ pkgs.testers.runNixOSTest {
         "birdc show route protocol TRANSIT_B_V4 | grep -q 8.8.8.0/24", timeout=60)
     filtered = router.succeed("birdc show route filtered protocol TRANSIT_B_V4")
     assert "9.9.9.0/24" in filtered, filtered
+
+    # localOnly: the router uses the route itself, but iBGP peers never get it.
+    router.wait_until_succeeds(
+        "birdc show route primary protocol TRANSIT_B_V6 | grep -q 2001:4860::/32", timeout=60)
+    neighbour.wait_until_succeeds("birdc show route table ti4 | grep -q 8.8.8.0/24", timeout=60)
+    neighbour.wait_until_succeeds("birdc show route table ti6 | grep -q 2a0c:b641:891::/48", timeout=60)
+    neighbour.fail("birdc show route table ti6 | grep 2001:4860::/32")
   '';
 }
