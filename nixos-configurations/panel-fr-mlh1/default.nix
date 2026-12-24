@@ -36,4 +36,19 @@
       { Gateway = "fe80::204:1"; }
     ];
   };
+
+  # Second network card, VLAN tag 3100: only the way to the Proxmox servers (.212 to .214).
+  # OPNsense is at the other end and only lets port 8006 through.
+  systemd.network.networks."30-proxmox" = {
+    matchConfig.PermanentMACAddress = "bc:24:11:5e:31:00";
+    networkConfig.IPv6AcceptRA = false;
+    networkConfig.LinkLocalAddressing = false;
+    addresses = [ { Address = "10.30.100.2/30"; } ];
+    routes = [
+      {
+        Destination = "10.30.10.212/30";
+        Gateway = "10.30.100.1";
+      }
+    ];
+  };
 }
