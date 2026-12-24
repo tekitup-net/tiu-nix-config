@@ -8,6 +8,7 @@ and a restart loses nothing.
 
 import hashlib
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -50,8 +51,7 @@ VM = {
     "scsihw": "virtio-scsi-single",
     "serial0": "socket",
     "vga": "serial0",
-    "virtio0": f"{STORAGE}:0,import-from={STORAGE}:import/%s.qcow2,iothread=1,discard=on,"
-    "mbps_rd=50,mbps_wr=50,iops_rd=1000,iops_wr=1000,iops_rd_max=2000,iops_wr_max=2000",
+    "virtio0": f"{STORAGE}:0,import-from={STORAGE}:import/%s.qcow2,iothread=1,discard=on",
     "ide2": f"{STORAGE}:cloudinit",
     "boot": "order=virtio0",
     "net0": "virtio,bridge=vmbr0,tag=4020,firewall=1,rate=6.25",
@@ -60,6 +60,9 @@ VM = {
     "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
 }
 DISK = 32  # GB
+DISK_SPEED = "mbps_rd=50,mbps_wr=50,iops_rd=1000,iops_wr=1000,iops_rd_max=2000,iops_wr_max=2000"
+MAX_SERVERS = 5  # for one person
+MAX_EXTRA = 20  # VMs that are not the first one of a person, for everybody: a stolen panel must not fill the nodes
 DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at once takes longer
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
@@ -115,7 +118,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -139,14 +142,17 @@ def size_of(email):
     return size
 
 
-def user_id(email):
-    return f"{email}@Microsoft-SSO"  # as Proxmox names them: the addresses in infra.db depend on it
+def user_id(who):
+    """who: an address, or "address 2" for their second VM: an address has no space."""
+    return f"{who}@Microsoft-SSO"  # as Proxmox names them: the addresses in infra.db depend on it
 
 
-def vm_name(email):
+def vm_name(who):
+    email, _, number = who.partition(" ")
+    end = f"-{number}" if number else ""
     # Only the people of Epitech sign in with Microsoft.
     name = user_id(email) if email.lower().endswith("@epitech.eu") else email
-    return re.sub("[^A-Za-z0-9]", "-", name)[:63].strip("-")
+    return re.sub("[^A-Za-z0-9]", "-", name)[: 63 - len(end)].strip("-") + end
 
 
 def open_database(path):
@@ -175,18 +181,32 @@ def open_database(path):
     return database
 
 
-def find(database, email):
+def find(database, who):
     query = "SELECT vmid, ipv4_address, ipv6_address FROM assignments WHERE user_id = ? COLLATE NOCASE"
-    return database.execute(query, (user_id(email),)).fetchone()
+    return database.execute(query, (user_id(who),)).fetchone()
 
 
-def reserve(database, email, node, guests):
+def servers(database, email):
+    """What infra.db knows of each VM of this person, then the name of the next one, with None."""
+    for number in itertools.count(1):
+        who = f"{email} {number}" if number > 1 else email
+        row = find(database, who)
+        yield who, row
+        if row is None:
+            return
+
+
+def reserve(database, who, node, guests):
     """Keep a VM number and addresses for this student, for good."""
+    if " " in who:
+        [extra] = database.execute("SELECT COUNT(*) FROM assignments WHERE user_id LIKE '% %'").fetchone()
+        if extra >= MAX_EXTRA or int(who.split()[1]) > MAX_SERVERS:
+            raise Refused(f"already {extra} VMs that are not the first one of a person, or too many for this one")
     used = {row[0] for row in database.execute("SELECT ipv4_address FROM assignments")} | {IPV4_GATEWAY}
     ipv4 = next((str(ip) for ip in IPV4.hosts() if str(ip) not in used), None)
     if ipv4 is None:
         raise Refused(f"no IPv4 address left in {IPV4}")
-    suffix = int(hashlib.sha256(user_id(email).encode()).hexdigest()[-16:], 16)
+    suffix = int(hashlib.sha256(user_id(who).encode()).hexdigest()[-16:], 16)
     [last] = database.execute("SELECT COALESCE(MAX(vmid), 999) FROM assignments").fetchone()
     vmid = last + 1
     while vmid in guests:
@@ -194,9 +214,9 @@ def reserve(database, email, node, guests):
     with database:
         database.execute(
             "INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)",
-            (user_id(email), ipv4, str(IPV6[suffix]), node, vmid),
+            (user_id(who), ipv4, str(IPV6[suffix]), node, vmid),
         )
-    return find(database, email)
+    return find(database, who)
 
 
 def check_room(node, memory):
@@ -241,22 +261,22 @@ def set_firewall(path, addresses):
         raise Refused(f"{path}: a firewall rule is off, the VM stays off")
 
 
-def create(email, system, vmid, ipv4, ipv6, node, **kept):
+def create(who, system, vmid, ipv4, ipv6, node, speed=DISK_SPEED, **kept):
     tags = ";".join([UNFINISHED, *kept.pop("tags", [])])
-    log(f"{email}: creating VM {vmid} with {system} on {node} ({ipv4}, {ipv6})")
+    log(f"{who}: creating VM {vmid} with {system} on {node} ({ipv4}, {ipv6})")
     pve(
         "POST",
         f"/nodes/{node}/qemu",
         vmid=vmid,
-        name=vm_name(email),
-        description=f"Student: {email}\n\nSystem: {system}\n\nIPv4: {ipv4}\n\nIPv6: {ipv6}",
+        name=vm_name(who),
+        description=f"Student: {who.split()[0]}\n\nSystem: {system}\n\nIPv4: {ipv4}\n\nIPv6: {ipv6}",
         pool=POOL,
         tags=tags,
         ipconfig0=f"ip={ipv4}/{IPV4.prefixlen},gw={IPV4_GATEWAY},ip6={ipv6}/{IPV6.prefixlen},gw6={IPV6_GATEWAY}",
-        **{**VM, "virtio0": VM["virtio0"] % system, **kept},
+        **{**VM, "virtio0": ",".join(filter(None, [VM["virtio0"] % system, speed])), **kept},
     )
     # The list of Proxmox is late: it may still miss this VM, or show the one just erased.
-    return {"vmid": vmid, "node": node, "name": vm_name(email), "status": "stopped", "tags": tags, "pool": POOL}
+    return {"vmid": vmid, "node": node, "name": vm_name(who), "status": "stopped", "tags": tags, "pool": POOL}
 
 
 def tags_of(guest):
@@ -290,12 +310,13 @@ def get_guests():
 
 def serve(database, email, system, dry_run=False):
     """Bring one student from "no VM in the panel" to "their VM in the panel"."""
-    guests, row = get_guests(), find(database, email)
+    guests, given = get_guests(), {int(vmid) for vmid in panel("servers", email)}
+    who, row = next((who, row) for who, row in servers(database, email) if row is None or row[0] not in given)
     if dry_run:
         guest = guests.get(row[0]) if row else None
         if guest is None:
-            log(f"{email}: would create a VM, system: {system}")
-        elif guest["name"].lower() != vm_name(email).lower():
+            log(f"{who}: would create a VM, system: {system}")
+        elif guest["name"].lower() != vm_name(who).lower():
             log(f"{email}: would refuse, VM {row[0]} is named {guest['name']}")
         else:
             log(f"{email}: would give VM {row[0]}, pool {guest.get('pool', 'missing')}")
@@ -311,13 +332,13 @@ def serve(database, email, system, dry_run=False):
         keys = ssh_keys(email)
         size = {key: value for key, value in size_of(email).items() if key != "disk"}
         node = freest_node(size.get("memory", VM["memory"]))
-        row = row or reserve(database, email, node, guests)
-        guests[row[0]] = create(email, system, *row, node, **size, **keys)
+        row = row or reserve(database, who, node, guests)
+        guests[row[0]] = create(who, system, *row, node, **size, **keys)
     vmid, *addresses = row
     guest = guests[vmid]
     # The number alone is not enough to hand over a machine: it could be someone else's.
-    if guest["name"].lower() != vm_name(email).lower():
-        raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(email)}: assign it by hand in the panel")
+    if guest["name"].lower() != vm_name(who).lower():
+        raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(who)}: assign it by hand in the panel")
     if UNFINISHED in tags_of(guest):
         finish(guest, addresses, size_of(email).get("disk", DISK))
     if guest.get("pool") != POOL:
@@ -328,14 +349,14 @@ def serve(database, email, system, dry_run=False):
 
 
 def reinstall(database, email, system, vmid, dry_run=False):
-    """Erase the VM of a student and make it again: same number, addresses and card, and
-    the same size unless an admin chose one in the panel."""
+    """Erase the VM of a student and make it again: same number, addresses, card, size and speed."""
     if system not in SYSTEMS:
         raise Refused(f"the system {system} is unknown here")
-    row, guest = find(database, email), get_guests().get(vmid)
-    if row is None or row[0] != vmid:
+    who, row = next(((who, row) for who, row in servers(database, email) if row and row[0] == vmid), (email, None))
+    guest = get_guests().get(vmid)
+    if row is None:
         raise Refused(f"VM {vmid} is not theirs in infra.db, it is not erased")
-    if guest and (guest["name"].lower() != vm_name(email).lower() or guest.get("pool") != POOL):
+    if guest and (guest["name"].lower() != vm_name(who).lower() or guest.get("pool") != POOL):
         raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not erased")
     if dry_run:
         log(f"{email}: would erase VM {vmid} and install {system}")
@@ -355,9 +376,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
             raise Refused(f"the network card of VM {vmid} has no firewall")
         kept = {key: config[key] for key in ("cores", "memory", "net0") if key in config}
         kept.update(node=guest["node"], tags=tags_of(guest), disk=max(DISK, round(guest["maxdisk"] / 2**30)))
-        if size := size_of(email):
-            check_room(next(n for n in pve("GET", "/nodes") if n["node"] == guest["node"]), size["memory"])
-            kept.update(size)
+        kept["speed"] = ",".join(re.findall(r"\b(?:mbps|iops)\w*=\d+", config.get("virtio0", "")))
         with database:
             database.execute("INSERT INTO reinstalls (vmid, kept) VALUES (?, ?)", (vmid, json.dumps(kept)))
         running = database.execute("SELECT id, kept, state FROM reinstalls WHERE vmid = ? AND state = 'started'", (vmid,)).fetchone()
@@ -372,7 +391,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
                 pve("POST", f"{path}/status/stop")
             pve("DELETE", path)
             guest = None
-        finish(guest or create(email, system, *row, node, **kept, **keys), addresses, disk)
+        finish(guest or create(who, system, *row, node, **kept, **keys), addresses, disk)
         # From here, a new try must not erase the new VM.
         with database:
             database.execute("UPDATE reinstalls SET state = 'done' WHERE id = ?", (number,))

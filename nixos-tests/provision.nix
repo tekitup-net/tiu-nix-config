@@ -23,12 +23,12 @@ let
     s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
     s.nodes = [{"node": n, "status": "online", "mem": 0, "maxmem": 64 * 2**30} for n in p.NODES]
     s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": p.vm_name("ada@epitech.eu"), "status": "running", "pool": p.POOL,
-                    "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
+                    "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "virtio0": "x,size=64G", "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
     s.serve_forever()
   '';
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
-    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
+    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, vm_count INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
@@ -141,10 +141,19 @@ pkgs.testers.runNixOSTest {
         return outside.succeed(f"curl -sf -H 'Authorization: PVEAPIToken=t' {url} | grep -oE '\"(cores|memory)\": \"[0-9]+' | tr -dc '0-9\n'").split()
     assert cores(1001) == ["4", "8192"] and cores(1000)[0] == "8", cores(1000) + cores(1001)
 
+    # One more for Bob: nothing is made before he chooses again.
+    sql("UPDATE users SET vm_count = 2, os = NULL, vm_size = NULL WHERE id = 2")
+    wait("SELECT id FROM users WHERE os = '''", "2")
+    assert sql("SELECT COUNT(*) FROM vms") == ["2"]
+    sql("UPDATE users SET os = 'ubuntu-26.04' WHERE id = 2")
+    wait("SELECT vmid, user_id FROM vms ORDER BY vmid", "1000|1 1001|2 1002|2")
+    assert cores(1002) == ["2", "4096"], cores(1002)
+    assert "bob@epitech.eu 2: creating VM 1002 with ubuntu-26.04" in provision.succeed("journalctl -u provision -o cat")
+
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]
     print(provision.succeed("systemd-analyze security provision --no-pager | tail -1"))
     provision.succeed("systemctl restart provision && sleep 5 && systemctl is-active provision")
-    assert sql("SELECT COUNT(*) FROM vms") == ["2"]
+    assert sql("SELECT COUNT(*) FROM vms") == ["3"]
   '';
 }

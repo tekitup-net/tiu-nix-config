@@ -350,6 +350,18 @@ pkgs.testers.runNixOSTest {
     assert text[:3] == ["101|ada@example.org", "102|bob@example.org", "103|eve@example.org"], text
     assert json.loads(" ".join(text[3:])) == {"email": "eve@example.org"}, text
 
+    # One more VM for Eve: she chooses its system too, and it does not take the last one.
+    assert stranger.succeed(order("servers eve@example.org")).split() == ["103"]
+    assert call(panel, "admin", "PATCH", path, {"vmCount": 2})[0] == 200
+    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org -" and account("eve")["system"] is None
+    stranger.succeed(order("offer eve@example.org"))
+    assert account("eve")["systems"] and choose("eve", "almalinux-10") == 202 and account("eve")["system"] == "AlmaLinux 10"
+    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org almalinux-10"
+    stranger.succeed(order("assign 104 eve@example.org"))
+    stranger.fail(order("assign 105 eve@example.org"))
+    assert stranger.succeed(order("servers eve@example.org")).split() == ["103", "104"] and stranger.succeed(order("list")) == ""
+    assert account("eve")["systems"] is None and account("eve")["system"] is None
+
     # A student shares their VM: seen and used by the other one, who still counts as a student with their own VM only.
     def share(who, email):
         return call(stranger, who, "POST", f"{site}/api/vms/101/members", {"email": email}, to)[0]

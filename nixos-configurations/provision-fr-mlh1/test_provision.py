@@ -103,7 +103,7 @@ class Test(unittest.TestCase):
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys, self.size = {}, [], [], False, [], []
+        self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys, self.size, self.given = {}, [], [], False, [], [], []
         self.db = p.open_database(":memory:")
         self.addCleanup(self.db.close)
         self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
@@ -127,6 +127,8 @@ class Test(unittest.TestCase):
             return self.keys
         elif order == "size":
             return self.size
+        elif order == "servers":
+            return self.given
         elif order == "reinstalled":
             if self.panel_is_down:
                 raise OSError("the panel is down")
@@ -206,7 +208,7 @@ class Test(unittest.TestCase):
 
     def big_old_vm(self):
         net0 = "virtio=BC:24:11:66:88:B4,bridge=vmbr0,firewall=1,rate=12.5,tag=4020"
-        self.s.vms[1000].update(config={"cores": 8, "memory": "16384", "net0": net0, "cicustom": "user=x"}, tags="overclock", maxdisk=64 * 2**30)
+        self.s.vms[1000].update(config={"cores": 8, "memory": "16384", "net0": net0, "cicustom": "user=x", "virtio0": "proxmox-storage:1000/d.qcow2,discard=on,iops_rd=2000,mbps_rd=100,size=64G"}, tags="overclock", maxdisk=64 * 2**30)
         return net0
 
     def test_reinstall_keeps_the_number_the_addresses_and_the_size(self):
@@ -218,7 +220,7 @@ class Test(unittest.TestCase):
         self.assertIn("ip=10.40.20.1/24", config["ipconfig0"])
         self.assertIn("import/debian-13.qcow2", config["virtio0"])
         self.assertEqual(config["cicustom"], p.VM["cicustom"])
-        self.assertIn("size=64G", config["virtio0"])
+        self.assertTrue(config["virtio0"].endswith("discard=on,iops_rd=2000,mbps_rd=100,size=64G"), config["virtio0"])
         self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
 
     def test_the_name_says_microsoft_only_for_epitech(self):
@@ -235,15 +237,62 @@ class Test(unittest.TestCase):
         config = self.s.vms[1001]["config"]
         self.assertEqual((config["cores"], config["memory"], self.s.vms[1001]["status"]), ("4", "6144", "running"))
         self.assertEqual([q["size"] for _, path, q in self.s.calls if path.endswith("/resize")], ["50G", "100G", "120G"])
-        # A reinstall takes the size of the panel, even smaller. Without room on its node, nothing is erased.
+        # It is for the next VM: a reinstall keeps the size of the one it erases.
         self.big_old_vm()
-        with self.assertRaisesRegex(OSError, "free memory"):
-            self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
-        self.assertEqual((self.s.vms[1000]["config"]["cores"], self.s.vms[1000]["status"]), (8, "running"))
-        self.s.nodes[2]["mem"] = 0
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         config = self.s.vms[1000]["config"]
-        self.assertEqual((config["cores"], config["memory"], self.s.calls[-1][1]), ("4", "6144", f"/nodes/{p.NODES[2]}/qemu/1000/config"))
+        self.assertEqual((config["cores"], config["memory"]), ("8", "16384"))
+
+    def test_a_second_vm(self):
+        ada = "ada.old@epitech.eu"
+        self.big_old_vm()
+        self.given = ["1000"]  # the panel lists her again: she may have one more
+        self.later(p.serve, ada, "-")
+        self.assertEqual((self.offered, self.s.calls), ([ada], []))
+        self.s.broken = [("POST", f"/nodes/{p.NODES[1]}/qemu/1001/status/start")]
+        with self.assertRaises(OSError):
+            self.later(p.serve, ada, "debian-13")
+        self.later(p.serve, ada, "debian-13")
+        first, second = self.s.vms[1000], self.s.vms[1001]
+        self.assertEqual((self.assigned, second["name"], second["status"]), ({ada: 1001}, "ada-old-epitech-eu-Microsoft-SSO-2", "running"))
+        self.assertIn("Student: ada.old@epitech.eu\n", second["config"]["description"])
+        self.assertEqual(self.db.execute("SELECT COUNT(DISTINCT ipv6_address), COUNT(*) FROM assignments").fetchone(), (2, 2))
+        self.assertEqual(sum(path.endswith("/qemu") for _, path, _ in self.s.calls), 1)
+        # Each one is reinstalled alone, with its own name and addresses.
+        self.given = ["1000", "1001"]
+        self.later(p.reinstall, ada, "almalinux-10", 1001)
+        self.assertIs(self.s.vms[1000], first)
+        again = self.s.vms[1001]
+        self.assertEqual((again["name"], again["ipset"]), (second["name"], second["ipset"]))
+        self.assertIn("almalinux-10", again["config"]["virtio0"])
+        self.later(p.reinstall, ada, "debian-13", 1000)
+        self.assertEqual((self.s.vms[1000]["config"]["name"], self.s.vms[1001]), (p.vm_name(ada), again))
+        # The first one is gone from Proxmox and from the panel: it is the one made again.
+        del self.s.vms[1000]
+        self.given = ["1001"]
+        self.later(p.serve, ada, "debian-13")
+        self.assertEqual((self.assigned[ada], sorted(self.s.vms)), (1000, [1000, 1001, 1002]))
+        # The number of one of hers with the name of the other is not enough.
+        self.s.vms[1001]["name"] = p.vm_name(ada)
+        with self.assertRaises(p.Refused):
+            self.later(p.reinstall, ada, "debian-13", 1001)
+
+    def test_not_too_many_vms(self):
+        ada = "ada.old@epitech.eu"
+        self.given = ["1000", *(str(3000 + number) for number in range(2, p.MAX_SERVERS + 1))]
+        for number in range(2, p.MAX_SERVERS + 1):
+            self.add(f"{ada} {number}", f"10.40.20.{number}", 3000 + number)
+        with self.assertRaisesRegex(p.Refused, "too many"):
+            self.later(p.serve, ada, "debian-13")
+        for i in range(p.MAX_EXTRA - p.MAX_SERVERS + 1):
+            self.add(f"s{i}@epitech.eu 2", f"10.40.20.{100 + i}", 4000 + i)
+        self.add("bob.new@epitech.eu", "10.40.20.90", 5000)
+        self.given = ["5000"]
+        with self.assertRaisesRegex(p.Refused, "already 20"):
+            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual(self.s.calls, [])
+        long = "a" * 80 + "@epitech.eu"
+        self.assertEqual((len(p.vm_name(long)), p.vm_name(f"{long} 2")[-3:], len(p.vm_name(f"{long} 2"))), (63, "a-2", 63))
 
     def test_a_size_that_makes_no_sense_makes_nothing(self):
         self.s.calls.clear()

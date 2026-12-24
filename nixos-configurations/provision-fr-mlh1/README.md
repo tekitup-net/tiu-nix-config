@@ -11,8 +11,8 @@ public SSH keys if they want, and creates their VM with it.
   up this VM.** Without it the service does not start, because it would give the same addresses again.
 
 A student can also ask the panel to reinstall their VM: it is erased and made again, with the same number,
-addresses and network card, and the same size unless an admin chose one (see below). At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the only
-thing that erases a VM.
+addresses, network card, size and speed. At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the
+only thing that erases a VM.
 
 A failure is tried again after 1, 2, 4... up to 60 minutes. A VM that is not finished has the tag
 `provisioning` and is not in the panel.
@@ -26,9 +26,11 @@ The list of the students is encrypted, one address per line. Commit and push aft
 
     sops secrets/provision-fr-mlh1/provision.yaml
 
-- **Give another size:** in the admin pages of the panel, "Limits" of the person, "Size of their server". It is
-  used at the next creation or reinstall. `MAX_SIZE` is the maximum. To keep the data of a VM that runs, change
-  "Hardware" in Proxmox instead, then stop and start it: a reinstall keeps that, unless the panel has a size.
+- **Give another size:** in the admin pages of the panel, "Limits" of the person, "Size of their next server", before
+  they choose a system. `MAX_SIZE` is the maximum. For a VM that exists, change "Hardware" in Proxmox, then stop and
+  start it. A reinstall keeps the size, and the speed of the disk and of the network.
+- **Give several VMs to a person:** "Number of servers", in the same window. They choose the system of each one. The
+  second one is "address 2" in infra.db and its name ends with `-2`. `MAX_SERVERS` and `MAX_EXTRA` are the maximums.
 - **Make a VM again:** delete it in Proxmox, then in the admin pages of the panel (it shows "deleted in
   Proxmox") set its customer to "Not assigned". The student gets a new one, with the same number and addresses,
   the size of the panel or the default one, and the system they chose before, or the choice if they never had it.
