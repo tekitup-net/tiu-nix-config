@@ -51,6 +51,4 @@
       }
     ];
   };
-  # HV-MUL-TIU-MOUNTAIN. Only this server has a certificate for the name.
-  networking.hosts."10.30.10.213" = [ "pve.tekitup.net" ];
 }

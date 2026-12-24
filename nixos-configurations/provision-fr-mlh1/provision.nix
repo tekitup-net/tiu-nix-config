@@ -21,6 +21,7 @@ in
     path = [ pkgs.openssh ];
     # Who has which VM and addresses. Without it, the service must not even start.
     unitConfig.ConditionPathExists = "/var/lib/provision/infra.db";
+    environment.PVE_CA = "${./pve-ca.pem}";
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 -I -u ${./provision.py}";
       LoadCredential = map (name: "${name}:${config.sops.secrets.${name}.path}") secrets;

@@ -17,8 +17,6 @@
   # Behind OPNsense, and nothing reaches it from the Internet: it holds the right to erase
   # the VMs of the students.
   networking.nameservers = [ "10.30.70.254" ];
-  # HV-MUL-TIU-MOUNTAIN, without HAProxy. Only this server has a certificate for the name.
-  networking.hosts."10.30.10.213" = [ "pve.tekitup.net" ];
   systemd.network.networks."30-uplink" = {
     matchConfig.PermanentMACAddress = "bc:24:11:5e:30:70";
     networkConfig = {

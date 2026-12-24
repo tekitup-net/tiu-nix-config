@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sqlite3
+import ssl
 import subprocess
 import sys
 import time
@@ -19,11 +20,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PVE_URL = os.environ.get("PVE_URL", "https://pve.tekitup.net:8006")
+PVE_URL = os.environ.get("PVE_URL", "https://10.30.10.212:8006")  # HV-MUL-TIU-ISLAND, it answers for the whole cluster
 PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
 DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
 SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
 INTERVAL = 30
+
+# The certificate of a node is signed by the cluster and names its IP address. Python also wants
+# a "key usage" that Proxmox does not put in its CA. The signature and the address are still checked.
+TLS = ssl.create_default_context(cafile=os.environ.get("PVE_CA"))
+TLS.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
 NODES = ["HV-MUL-TIU-ISLAND", "HV-MUL-TIU-MOUNTAIN", "HV-MUL-TIU-SEA"]
 STORAGE = "proxmox-storage"
@@ -91,7 +97,7 @@ def pve(method, path, **params):
     headers = {"Authorization": f"PVEAPIToken={secret('pve_token').strip()}"}
     request = urllib.request.Request(url, data.encode() or None, headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=60) as answer:
+        with urllib.request.urlopen(request, timeout=60, context=TLS) as answer:
             result = json.load(answer)["data"]
     except urllib.error.HTTPError as error:
         raise OSError(f"{method} {path}: {error.code} {error.reason} {error.read(500).decode(errors='replace')}") from None
