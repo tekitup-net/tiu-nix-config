@@ -160,7 +160,7 @@ class Test(unittest.TestCase):
         self.assertIn("import-from=proxmox-storage:import/debian-13.qcow2,", vm["config"]["virtio0"])
         self.assertIn("ip=10.40.20.2/24,gw=10.40.20.254,ip6=2a0c:b641:891:1:", vm["config"]["ipconfig0"])
         self.assertEqual(len(vm["ipset"]), 2)
-        self.assertEqual([r["action"] for r in vm["rules"]], ["DROP", "student-isolation", "ACCEPT", "ACCEPT", "ACCEPT"])
+        self.assertEqual([r["action"] for r in vm["rules"]], ["DROP", "student-isolation", "ACCEPT"])
         self.assertTrue(all(r["enable"] for r in vm["rules"]))
         self.assertNotIn("assword", json.dumps(self.s.calls))
         # The number of a machine that is not a student's is skipped.

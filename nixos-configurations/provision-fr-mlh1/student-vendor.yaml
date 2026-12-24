@@ -23,7 +23,9 @@ write_files:
         chmod 600 ~/.ssh/authorized_keys
       Then, from your computer: ssh student@ADDRESS (its IPv6: ip -6 a).
 
-      Open from the Internet: SSH, HTTP and HTTPS, over IPv6.
+      Every port of this VM is open from the Internet, over IPv6. Its security is up
+      to you: protect your databases and tools with a password, or make them listen
+      on localhost only. A hacked VM is stopped.
       No production, no sensitive data. Network traffic is filtered and analyzed.
       Abuse suspends the account.
 

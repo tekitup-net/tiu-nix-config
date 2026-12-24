@@ -70,9 +70,7 @@ BLOCKED = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "16
 RULES = [
     {"type": "out", "action": "DROP", "proto": "tcp", "dport": "25"},  # spam
     {"type": "group", "action": ISOLATION, "iface": "net0"},
-    {"type": "in", "action": "ACCEPT", "proto": "tcp", "dport": "22,80,443"},
-    {"type": "in", "action": "ACCEPT", "proto": "icmp"},
-    {"type": "in", "action": "ACCEPT", "proto": "ipv6-icmp"},
+    {"type": "in", "action": "ACCEPT"},  # every port: the security of the VM is up to the student
 ]
 
 
