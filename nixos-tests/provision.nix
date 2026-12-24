@@ -29,7 +29,7 @@ let
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
     CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
-    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT);
+    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
   '';
@@ -129,6 +129,8 @@ pkgs.testers.runNixOSTest {
     wait("SELECT id FROM users WHERE os = '''", "2")
     sql("UPDATE users SET os = 'debian-13' WHERE id = 2; UPDATE vms SET reinstall = 'almalinux-10' WHERE vmid = 1000")
     wait("SELECT vmid, user_id FROM vms WHERE reinstall IS NULL ORDER BY vmid", "1000|1 1001|2")
+    # Both have a new system: the panel waits for the end of cloud-init.
+    assert sql("SELECT COUNT(*) FROM vms WHERE setup > strftime('%s', 'now') - 60") == ["2"]
     journal = provision.succeed("journalctl -u provision -o cat")
     assert "stranger@epitech.eu: not in the list of students" in journal and "failed" not in journal, journal
     assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal

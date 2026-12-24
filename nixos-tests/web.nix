@@ -342,6 +342,14 @@ pkgs.testers.runNixOSTest {
     assert text[:3] == ["101|ada@example.org", "102|bob@example.org", "103|eve@example.org"], text
     assert json.loads(" ".join(text[3:])) == {"email": "eve@example.org"}, text
 
+    # A student shares their VM: seen and used by the other one, who still counts as a student with their own VM only.
+    def share(who, email):
+        return call(stranger, who, "POST", f"{site}/api/vms/101/members", {"email": email}, to)[0]
+    assert share("bob", "bob@example.org") == 404 and share("ada", "bob@example.org") == 200
+    shared = json.loads(call(stranger, "bob", "GET", f"{site}/api/vms", options=to)[1])
+    assert [(v["vmid"], v["sharedBy"]) for v in shared] == [(102, None), (101, "ada@example.org")], shared
+    assert call(stranger, "bob", "POST", f"{site}/api/vms/101/system", {"system": "debian-13"}, to)[0] == 404 and stranger.succeed(order("list")) == ""
+
     # A student may ask for a new system on their own VM, which is then left alone until it is done.
     def reinstall(who, vmid, system):
         return call(stranger, who, "POST", f"{site}/api/vms/{vmid}/system", {"system": system}, to)[0]

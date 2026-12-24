@@ -8,6 +8,7 @@ import sys
 words = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
 database = sqlite3.connect("file:/var/lib/pve-panel/panel.db?mode=rw", uri=True, timeout=20, isolation_level=None)
 WAITING = "NOT is_admin AND NOT deleting AND NOT EXISTS (SELECT 1 FROM vms WHERE user_id = users.id)"
+NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
 
 if words == ["list"]:
     # The system: "-" before the offer, "?" before the choice.
@@ -29,9 +30,11 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
     ).rowcount
     if not done:
         sys.exit("refused: the VM is taken, or the student is unknown or has one")
+    # A new system, unlike a VM that existed before: the panel waits for the end of cloud-init.
+    database.execute(f"UPDATE vms SET setup = {NOW} WHERE vmid = ? AND EXISTS (SELECT 1 FROM users WHERE id = user_id AND os != '')", (vmid,))
     detail = json.dumps({"email": email})
     database.execute("INSERT INTO audit_log (vmid, action, detail) VALUES (?, 'vm_creator_assign', ?)", (vmid, detail))
 elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
-    database.execute("UPDATE vms SET reinstall = NULL, ostype = NULL WHERE vmid = ?", (int(words[1]),))
+    database.execute(f"UPDATE vms SET reinstall = NULL, ostype = NULL, setup = {NOW} WHERE vmid = ?", (int(words[1]),))
 else:
     sys.exit("refused: list, offer EMAIL, keys EMAIL, assign VMID EMAIL, or reinstalled VMID")
