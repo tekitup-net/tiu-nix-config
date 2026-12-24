@@ -17,7 +17,7 @@ let
     networking.useDHCP = false;
     networking.nftables.enable = true;
   };
-  # What vm-creator uses to talk to the panel, made for this test.
+  # What provision-fr-mlh1 uses to talk to the panel, made for this test.
   key = pkgs.runCommand "key" { } ''
     mkdir $out
     ${pkgs.openssh}/bin/ssh-keygen -q -t ed25519 -N "" -f $out/key
@@ -270,6 +270,7 @@ pkgs.testers.runNixOSTest {
     panel.succeed(f"curl -sf -X PUT {config} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/102/config")
     code, text = call(stranger, "bob", "GET", f"{site}/api/vms/102", options=to)
     assert code == 200 and json.loads(text)["ips"] == ["2001:db8::102", "191.96.88.80", "10.40.20.2"], text
+    assert json.loads(text)["distro"] == "ubuntu", text  # an older VM, without a system in its notes
     code, text = call(stranger, "bob", "POST", f"{site}/api/vms/102/console", options=to)
     assert code == 200 and json.loads(text)["terminal"] and "PVEVNC" not in text, text
     session = json.loads(text)["session"]
@@ -289,7 +290,7 @@ pkgs.testers.runNixOSTest {
     assert panel.succeed("stat -c '%U %a' /var/lib/pve-panel /var/lib/pve-panel/panel.db").split() == ["pve-panel", "700", "pve-panel", "600"]
     print(panel.succeed("systemd-analyze security pve-panel --no-pager | tail -1; systemctl show pve-panel -p MemoryCurrent"))
 
-    # vm-creator: who has no VM, one VM for them, and nothing else.
+    # provision-fr-mlh1: who has no VM, one VM for them, and nothing else.
     stranger.succeed("install -m 600 ${key}/key /tmp/key")
 
     def order(words, options=""):
@@ -344,8 +345,12 @@ pkgs.testers.runNixOSTest {
     assert stranger.succeed(order("list")).strip() == "ada@example.org almalinux-10 101"
     [vm] = json.loads(call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[1])
     assert vm["state"] == "creating" and vm["progress"] == "Reinstalling with AlmaLinux 10", vm
+    notes = "--data-urlencode 'description=Student: ada@example.org\n\nSystem: almalinux-10\n\nIPv4: 10.40.20.1'"
+    panel.succeed(f"curl -sf -X PUT -H 'Authorization: PVEAPIToken=panel@pve!panel=x' {notes} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/101/config")
     stranger.succeed(order("reinstalled 101"))
     assert stranger.succeed(order("list")) == ""
+    [vm] = json.loads(call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[1])
+    assert vm["distro"] == "almalinux" and vm["os"] == "linux", vm
     assert call(stranger, "ada", "GET", f"{site}/api/vms/101", options=to)[0] == 200
 
     # OPNsense is reached from outside, and reaches the VM through the router.

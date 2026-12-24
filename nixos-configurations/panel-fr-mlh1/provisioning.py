@@ -1,4 +1,4 @@
-"""What vm-creator may ask over SSH: who waits for a VM or a new system, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, and to say that it is done."""
 
 import json
 import os

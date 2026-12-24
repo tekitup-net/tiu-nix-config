@@ -12,8 +12,8 @@ buildNpmPackage rec {
   src = fetchFromGitHub {
     owner = "tekitup-net";
     repo = "pve-panel";
-    rev = "c3edeeb2b4293081db0d20248a8d21c1dff3a724";
-    hash = "sha256-FfapjXOK8geYmLnbSRhW9irEdqyyXkshk6N1juwvbHQ=";
+    rev = "1bcadc821cd0152367c11ed2da9a99b591a02c04";
+    hash = "sha256-KqLspKgUFmONw7NYpnPblqqU7tREbH+cLdbQJEXnSWs=";
   };
   npmDepsHash = "sha256-Tv5Nc3jME4QK+XZQMLAQ3TOz3hS+lEF+cxWSValZVC4=";
 
@@ -23,6 +23,8 @@ buildNpmPackage rec {
 
   postInstall = ''
     makeWrapper ${nodejs}/bin/node $out/bin/pve-panel \
+      --set PANEL_VERSION ${version}-tekitup \
+      --set PANEL_COMMIT ${src.rev} \
       --add-flags "--disable-warning=ExperimentalWarning $out/lib/node_modules/pve-panel/src/server.js"
   '';
 }

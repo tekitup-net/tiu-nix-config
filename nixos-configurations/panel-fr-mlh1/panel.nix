@@ -22,6 +22,9 @@ in
       ADMIN_HOST = "127.0.0.1";
       DB_PATH = "/var/lib/pve-panel/panel.db";
       PANEL_NAME = "TekitUp";
+      BRANDING_DIR = pkgs.linkFarm "panel-branding" {
+        "logo.png" = ../web-fr-mlh1/website/assets/favicon.png;
+      };
       PANEL_PUBLIC_URL = "https://${url}";
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
@@ -84,7 +87,6 @@ in
     group = "pve-panel";
     shell = pkgs.bash; # sshd needs one to run the command below
     openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL1Gi3a4OHlJdIrXBVIdvmKsLkC3XAS2pUYTHG2WjEDq provision@vm-creator" # until provision-fr-mlh1 replaces it
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0x2Z9frb4Y/tpj75+4G7/iiuzSskolZbyQ0TxJI/YC provision@provision-fr-mlh1"
     ];
   };
