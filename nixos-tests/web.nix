@@ -267,11 +267,12 @@ pkgs.testers.runNixOSTest {
 
     # A VM with a serial port gets a text terminal, and the panel keeps the ticket for itself.
     # Its public IPv4 comes from its tag.
-    config = "-H 'Authorization: PVEAPIToken=panel@pve!panel=x' -d vga=memory=16,type=serial0 -d 'tags=web;ip-191.96.88.80' --data-urlencode ipconfig0=ip=10.40.20.2/24,gw=10.40.20.254,ip6=2001:db8::102/64"
+    config = "-H 'Authorization: PVEAPIToken=panel@pve!panel=x' -d vga=memory=16,type=serial0 -d 'tags=cust;ip-191.96.88.80' --data-urlencode ipconfig0=ip=10.40.20.2/24,gw=10.40.20.254,ip6=2001:db8::102/64"
     panel.succeed(f"curl -sf -X PUT {config} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/102/config")
     code, text = call(stranger, "bob", "GET", f"{site}/api/vms/102", options=to)
     assert code == 200 and json.loads(text)["ips"] == ["2001:db8::102", "191.96.88.80", "10.40.20.2"], text
     assert json.loads(text)["distro"] == "ubuntu", text  # an older VM, without a system in its notes
+    assert json.loads(text)["systems"] is None, text  # made by hand: no reinstall
     code, text = call(stranger, "bob", "POST", f"{site}/api/vms/102/console", options=to)
     assert code == 200 and json.loads(text)["terminal"] and "PVEVNC" not in text, text
     session = json.loads(text)["session"]
@@ -339,6 +340,8 @@ pkgs.testers.runNixOSTest {
     def reinstall(who, vmid, system):
         return call(stranger, who, "POST", f"{site}/api/vms/{vmid}/system", {"system": system}, to)[0]
     assert reinstall("ada", 102, "debian-13") == 404 and reinstall("nobody", 101, "debian-13") == 401
+    assert reinstall("bob", 102, "debian-13") == 409  # made by hand
+    assert json.loads(call(stranger, "ada", "GET", f"{site}/api/vms/101", options=to)[1])["systems"]
     assert reinstall("ada", 101, "windows") == 400 and stranger.succeed(order("list")) == ""
     assert reinstall("ada", 101, "almalinux-10") == 202
     assert reinstall("ada", 101, "debian-13") == 409
