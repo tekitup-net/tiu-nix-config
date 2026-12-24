@@ -53,7 +53,7 @@ pkgs.testers.runNixOSTest {
         { options.environment.persistence = pkgs.lib.mkOption { type = pkgs.lib.types.anything; }; }
       ];
       networking.nftables.enable = true;
-      systemd.tmpfiles.rules = [ "d /var/lib/flows 0700 flows flows" ];
+      systemd.tmpfiles.rules = [ "d /var/lib/flows 0755 root root" ]; # as after an installation
     };
   };
 

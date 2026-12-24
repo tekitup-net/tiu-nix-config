@@ -10,7 +10,8 @@ let
   hardening = {
     User = "flows";
     UMask = "0077";
-    ReadWritePaths = [ "/var/lib/flows" ];
+    StateDirectory = "flows"; # also gives it to this user: at the installation, it belongs to root
+    StateDirectoryMode = "0700";
     CapabilityBoundingSet = "";
     LockPersonality = true;
     MemoryDenyWriteExecute = true;
