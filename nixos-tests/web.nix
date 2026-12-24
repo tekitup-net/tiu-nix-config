@@ -305,6 +305,12 @@ pkgs.testers.runNixOSTest {
     assert code == 201, text
     assert stranger.succeed(order("list")).strip().lower() == "eve@example.org -"
 
+    # The size that an admin chose for them, or nothing.
+    assert stranger.succeed(order("size eve@example.org")) == ""
+    path = f"{admin}/admin/users/{json.loads(text)['id']}"
+    assert call(panel, "admin", "PATCH", path, {"vmSize": {"cores": 4, "memoryGb": 8, "diskGb": 64}})[0] == 200
+    assert stranger.succeed(order("size eve@example.org")) == "4 8192 64\n"
+
     # Nothing to choose before the offer, one choice after it, and only for a student without a VM.
     assert call(stranger, "eve", "POST", f"{site}/api/auth/login", {"email": "eve@example.org", "password": "eve-password"}, to)[0] == 200
     def account(who):

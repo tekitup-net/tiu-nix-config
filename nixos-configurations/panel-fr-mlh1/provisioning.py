@@ -22,6 +22,10 @@ elif len(words) == 2 and words[0] == "offer":
 elif len(words) == 2 and words[0] == "keys":
     for (keys,) in database.execute("SELECT ssh_keys FROM users WHERE email = ? AND ssh_keys != ''", (words[1],)):
         print(keys)
+elif len(words) == 2 and words[0] == "size":
+    # "cores MB GB", only if an admin chose a size.
+    for (size,) in database.execute("SELECT vm_size FROM users WHERE email = ? AND vm_size IS NOT NULL", (words[1],)):
+        print(size)
 elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
     vmid, email = int(words[1]), words[2]
     # Only a VM that nobody has, only to a student who has none.
@@ -37,4 +41,4 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
 elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
     database.execute(f"UPDATE vms SET reinstall = NULL, ostype = NULL, setup = {NOW} WHERE vmid = ?", (int(words[1]),))
 else:
-    sys.exit("refused: list, offer EMAIL, keys EMAIL, assign VMID EMAIL, or reinstalled VMID")
+    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, assign VMID EMAIL, or reinstalled VMID")

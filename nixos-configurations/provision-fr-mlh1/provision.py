@@ -60,6 +60,7 @@ VM = {
     "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
 }
 DISK = 32  # GB
+MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -113,7 +114,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -127,6 +128,14 @@ def ssh_keys(email):
     check = ["ssh-keygen", "-l", "-f", "-"]
     keys = [key for key in panel("keys", email) if not subprocess.run(check, input=key, capture_output=True, text=True, timeout=10).returncode]
     return {"sshkeys": urllib.parse.quote("\n".join(keys), safe="")} if keys else {}
+
+
+def size_of(email):
+    """The size that an admin chose for this person in the panel, or {} for the usual one."""
+    size = dict(zip(MAX_SIZE, map(int, " ".join(panel("size", email)).split())))
+    if size and (size.keys() != MAX_SIZE.keys() or any(not 0 < size[key] <= MAX_SIZE[key] for key in size)):
+        raise Refused(f"the size {size} is not between 0 and {MAX_SIZE}")
+    return size
 
 
 def user_id(email):
@@ -187,11 +196,18 @@ def reserve(database, email, node, guests):
     return find(database, email)
 
 
-def freest_node():
+def check_room(node, memory):
+    if node["maxmem"] - node["mem"] < memory * 2**20:
+        raise OSError(f"{node['node']} has less than {memory} MB of free memory")
+
+
+def freest_node(memory):
     nodes = [n for n in pve("GET", "/nodes") if n["node"] in NODES and n["status"] == "online"]
     if not nodes:
         raise OSError("no node is online")
-    return min(nodes, key=lambda n: n["mem"] / n["maxmem"])["node"]
+    best = min(nodes, key=lambda n: n["mem"] / n["maxmem"])
+    check_room(best, memory)
+    return best["node"]
 
 
 def check_isolation():
@@ -244,7 +260,7 @@ def tags_of(guest):
     return [tag for tag in re.split("[;, ]", guest.get("tags", "")) if tag]
 
 
-def finish(guest, addresses, disk=DISK):
+def finish(guest, addresses, disk):
     """What is left between a new VM and a running one. Can be done twice."""
     path = f"/nodes/{guest['node']}/qemu/{guest['vmid']}"
     if guest["status"] != "running":
@@ -281,16 +297,17 @@ def serve(database, email, system, dry_run=False):
             raise Refused(f"the system {system} is unknown here")
         check_isolation()
         keys = ssh_keys(email)
-        node = freest_node()
+        size = {key: value for key, value in size_of(email).items() if key != "disk"}
+        node = freest_node(size.get("memory", VM["memory"]))
         row = row or reserve(database, email, node, guests)
-        guests[row[0]] = create(email, system, *row, node, **keys)
+        guests[row[0]] = create(email, system, *row, node, **size, **keys)
     vmid, *addresses = row
     guest = guests[vmid]
     # The number alone is not enough to hand over a machine: it could be someone else's.
     if guest["name"].lower() != vm_name(email).lower():
         raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(email)}: assign it by hand in the panel")
     if UNFINISHED in tags_of(guest):
-        finish(guest, addresses)
+        finish(guest, addresses, size_of(email).get("disk", DISK))
     if guest.get("pool") != POOL:
         # Left to a human: the right to do it is the right to delete any VM.
         raise Refused(f"VM {vmid} is not in the pool, on a node run: pveum pool modify {POOL} --vms {vmid}")
@@ -299,7 +316,8 @@ def serve(database, email, system, dry_run=False):
 
 
 def reinstall(database, email, system, vmid, dry_run=False):
-    """Erase the VM of a student and make it again: same number, addresses, card and size."""
+    """Erase the VM of a student and make it again: same number, addresses and card, and
+    the same size unless an admin chose one in the panel."""
     if system not in SYSTEMS:
         raise Refused(f"the system {system} is unknown here")
     row, guest = find(database, email), get_guests().get(vmid)
@@ -325,6 +343,9 @@ def reinstall(database, email, system, vmid, dry_run=False):
             raise Refused(f"the network card of VM {vmid} has no firewall")
         kept = {key: config[key] for key in ("cores", "memory", "net0") if key in config}
         kept.update(node=guest["node"], tags=tags_of(guest), disk=max(DISK, round(guest["maxdisk"] / 2**30)))
+        if size := size_of(email):
+            check_room(next(n for n in pve("GET", "/nodes") if n["node"] == guest["node"]), size["memory"])
+            kept.update(size)
         with database:
             database.execute("INSERT INTO reinstalls (vmid, kept) VALUES (?, ?)", (vmid, json.dumps(kept)))
         running = database.execute("SELECT id, kept, state FROM reinstalls WHERE vmid = ? AND state = 'started'", (vmid,)).fetchone()

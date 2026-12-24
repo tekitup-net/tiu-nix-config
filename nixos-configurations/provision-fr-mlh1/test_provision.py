@@ -92,13 +92,13 @@ class Test(unittest.TestCase):
         s = self.s = ThreadingHTTPServer(("127.0.0.1", 0), Proxmox)
         s.calls, s.broken, s.exitstatus, s.late = [], [], "OK", None
         s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
-        s.nodes = [{"node": n, "status": "online", "mem": m, "maxmem": 10} for n, m in zip(p.NODES, (5, 2, 9))]
+        s.nodes = [{"node": n, "status": "online", "mem": m * 2**30, "maxmem": 10 * 2**30} for n, m in zip(p.NODES, (5, 2, 9))]
         old = {"vmid": 1000, "node": p.NODES[2], "name": "Ada-Old-epitech-eu-Microsoft-SSO", "status": "running", "pool": "customers"}
         s.vms = {1000: old, 1002: {**old, "vmid": 1002, "name": "not-a-student"}}
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys = {}, [], [], False, []
+        self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys, self.size = {}, [], [], False, [], []
         self.db = p.open_database(":memory:")
         self.addCleanup(self.db.close)
         self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
@@ -120,6 +120,8 @@ class Test(unittest.TestCase):
             self.offered += words
         elif order == "keys":
             return self.keys
+        elif order == "size":
+            return self.size
         elif order == "reinstalled":
             if self.panel_is_down:
                 raise OSError("the panel is down")
@@ -214,6 +216,36 @@ class Test(unittest.TestCase):
         self.assertIn(("PUT", f"/nodes/{p.NODES[2]}/qemu/1000/resize", {"disk": "virtio0", "size": "64G"}), self.s.calls)
         self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
 
+    def test_the_size_that_an_admin_chose(self):
+        self.size = ["4 6144 100"]
+        self.s.broken = [("PUT", f"/nodes/{p.NODES[1]}/qemu/1001/resize")]
+        with self.assertRaises(OSError):
+            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        config = self.s.vms[1001]["config"]
+        self.assertEqual((config["cores"], config["memory"], self.s.vms[1001]["status"]), ("4", "6144", "running"))
+        self.assertEqual([q["size"] for _, path, q in self.s.calls if path.endswith("/resize")], ["100G", "100G"])
+        # A reinstall takes the size of the panel, even smaller. Without room on its node, nothing is erased.
+        self.big_old_vm()
+        with self.assertRaisesRegex(OSError, "free memory"):
+            self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.assertEqual((self.s.vms[1000]["config"]["cores"], self.s.vms[1000]["status"]), (8, "running"))
+        self.s.nodes[2]["mem"] = 0
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        config = self.s.vms[1000]["config"]
+        self.assertEqual((config["cores"], config["memory"], self.s.calls[-1][1]), ("4", "6144", f"/nodes/{p.NODES[2]}/qemu/1000/config"))
+
+    def test_a_size_that_makes_no_sense_makes_nothing(self):
+        self.s.calls.clear()
+        for size in ("17 4096 32", "2 999999 32", "2 4096 501", "0 4096 32", "2 4096", "2 -1 32"):
+            self.size = [size]
+            with self.assertRaises(p.Refused):
+                self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.size = ["16 65536 500"]  # allowed, but no node has so much
+        with self.assertRaisesRegex(OSError, "free memory"):
+            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual((self.s.calls, p.find(self.db, "bob.new@epitech.eu")), ([], None))
+
     def test_the_late_list_of_proxmox_is_not_believed(self):
         self.big_old_vm()
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
@@ -296,7 +328,7 @@ class Test(unittest.TestCase):
 
     def test_only_an_online_node_is_used(self):
         self.s.nodes[1]["status"] = "offline"
-        self.assertEqual(p.freest_node(), p.NODES[0])
+        self.assertEqual(p.freest_node(1), p.NODES[0])
 
     def test_the_loop_only_serves_the_list_and_waits_after_a_failure(self):
         served = []

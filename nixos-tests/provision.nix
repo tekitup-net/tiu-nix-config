@@ -21,14 +21,14 @@ let
     s = Server(("", 8006), test_provision.Proxmox)
     s.calls, s.broken, s.exitstatus = [], [], "OK"
     s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
-    s.nodes = [{"node": n, "status": "online", "mem": 1, "maxmem": 10} for n in p.NODES]
+    s.nodes = [{"node": n, "status": "online", "mem": 0, "maxmem": 64 * 2**30} for n in p.NODES]
     s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": p.vm_name("ada@epitech.eu"), "status": "running", "pool": p.POOL,
                     "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
     s.serve_forever()
   '';
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
-    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
+    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
@@ -127,13 +127,19 @@ pkgs.testers.runNixOSTest {
     # Ada has a VM already. Bob must choose first. The stranger is not in the list.
     wait("SELECT vmid, user_id FROM vms", "1000|1")
     wait("SELECT id FROM users WHERE os = '''", "2")
-    sql("UPDATE users SET os = 'debian-13' WHERE id = 2; UPDATE vms SET reinstall = 'almalinux-10' WHERE vmid = 1000")
+    sql("UPDATE users SET os = 'debian-13', vm_size = '4 8192 64' WHERE id = 2; UPDATE vms SET reinstall = 'almalinux-10' WHERE vmid = 1000")
     wait("SELECT vmid, user_id FROM vms WHERE reinstall IS NULL ORDER BY vmid", "1000|1 1001|2")
     # Both have a new system: the panel waits for the end of cloud-init.
     assert sql("SELECT COUNT(*) FROM vms WHERE setup > strftime('%s', 'now') - 60") == ["2"]
     journal = provision.succeed("journalctl -u provision -o cat")
     assert "stranger@epitech.eu: not in the list of students" in journal and "failed" not in journal, journal
     assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal
+
+    # Bob has the size that an admin chose, Ada keeps hers.
+    def cores(vmid):
+        url = f"http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{vmid}/config"
+        return outside.succeed(f"curl -sf -H 'Authorization: PVEAPIToken=t' {url} | grep -oE '\"(cores|memory)\": \"[0-9]+' | tr -dc '0-9\n'").split()
+    assert cores(1001) == ["4", "8192"] and cores(1000)[0] == "8", cores(1000) + cores(1001)
 
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]

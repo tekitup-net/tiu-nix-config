@@ -11,7 +11,7 @@ public SSH keys if they want, and creates their VM with it.
   up this VM.** Without it the service does not start, because it would give the same addresses again.
 
 A student can also ask the panel to reinstall their VM: it is erased and made again, with the same number,
-addresses, network card and size. At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the only
+addresses and network card, and the same size unless an admin chose one (see below). At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the only
 thing that erases a VM.
 
 A failure is tried again after 1, 2, 4... up to 60 minutes. A VM that is not finished has the tag
@@ -26,9 +26,12 @@ The list of the students is encrypted, one address per line. Commit and push aft
 
     sops secrets/provision-fr-mlh1/provision.yaml
 
+- **Give another size:** in the admin pages of the panel, "Limits" of the person, "Size of their server". It is
+  used at the next creation or reinstall. `MAX_SIZE` is the maximum. To keep the data of a VM that runs, change
+  "Hardware" in Proxmox instead, then stop and start it: a reinstall keeps that, unless the panel has a size.
 - **Make a VM again:** delete it in Proxmox, then in the admin pages of the panel (it shows "deleted in
   Proxmox") set its customer to "Not assigned". The student gets a new one, with the same number and addresses,
-  the default size, and the system they chose before, or the choice if they never had it.
+  the size of the panel or the default one, and the system they chose before, or the choice if they never had it.
 - **Delete it for good:** first remove the student from the list, then do the same.
 - **Block a student and keep the VM:** remove them from the list, set the customer to "Not assigned", stop the VM.
 
