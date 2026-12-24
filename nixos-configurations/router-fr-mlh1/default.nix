@@ -47,7 +47,8 @@
         matchConfig.PermanentMACAddress = "bc:24:11:79:d9:c1";
         networkConfig = {
           MulticastDNS = true;
-          IPv6AcceptRA = true;
+          # With a public address here, traffic from the Internet went around OPNsense.
+          IPv6AcceptRA = false;
           LLDP = true;
           EmitLLDP = true;
         };
@@ -239,6 +240,9 @@
       chain forward {
         type filter hook forward priority filter; policy accept;
         iifname "opnsense_wan" oifname "opnsense_wan" counter drop
+        # The management card (ens18) is for this machine only.
+        iifname "ens18" counter drop
+        oifname "ens18" counter drop
       }
     '';
   };
