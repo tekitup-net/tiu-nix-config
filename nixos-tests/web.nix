@@ -159,7 +159,6 @@ pkgs.testers.runNixOSTest {
       systemd.services.pve-panel.environment = {
         PVE_URL = lib.mkForce "http://127.0.0.1:8006";
         INITIAL_ADMIN_REQUIRE_2FA = lib.mkForce "false";
-        PASSWORD_LOGIN_CUSTOMER = lib.mkForce "true"; # there is no Microsoft here
       };
       # The panel's own fake Proxmox: VM 101 is stopped, VM 102 is running.
       systemd.services.proxmox = {
@@ -279,6 +278,9 @@ pkgs.testers.runNixOSTest {
     assert "OK" in stranger.succeed(f"curl -sk --http1.1 -m 5 -N -b /tmp/bob {to} {upgrade} {site}/api/console/{session} | tr -d '\\0' || true")
     for file in ("xterm.mjs", "xterm.css"):
         assert call(stranger, "nobody", "GET", f"{site}/xterm/{file}", options=f"{to} -o /dev/null")[0] == 200, file
+
+    # The page is public: the password of the admin only works on the admin pages.
+    assert call(stranger, "thief", "POST", f"{site}/api/auth/login", {"email": "noc@tekitup.net", "password": "admin-password"}, to)[0] == 401
 
     # Changing the announced address does not give more tries.
     wrong = {"email": "bob@example.org", "password": "wrong"}

@@ -46,7 +46,9 @@ in
       OIDC_REQUIRE_VERIFIED_EMAIL = "false";
       # Anyone at Epitech gets an empty account. provision-fr-mlh1 only gives a VM to its own list.
       OIDC_AUTO_CREATE = "true";
-      PASSWORD_LOGIN_CUSTOMER = "false";
+      # For the people outside Epitech: an admin makes their account in the admin pages, with
+      # two-factor authentication required, and adds their address to the list of provision-fr-mlh1.
+      PASSWORD_LOGIN_CUSTOMER = "true";
     };
     serviceConfig = {
       ExecStart = "${pkgs.callPackage ./package.nix { }}/bin/pve-panel";
