@@ -28,7 +28,7 @@ in
       PANEL_PUBLIC_URL = "https://${url}";
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
-      PVE_URL = "https://pve.tekitup.net";
+      PVE_URL = "https://pve.tekitup.net:8006";
       PVE_TOKEN_ID = "panel@pve!panel";
       PVE_POOL = "customers";
       INITIAL_ADMIN_EMAIL = "noc@tekitup.net";
