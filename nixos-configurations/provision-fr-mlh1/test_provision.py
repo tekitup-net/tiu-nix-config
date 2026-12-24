@@ -42,6 +42,7 @@ class Proxmox(BaseHTTPRequestHandler):
             vmid, node = int(q["vmid"]), path.split("/")[2]
             assert vmid not in s.vms, "the VM exists"
             s.vms[vmid] = {"vmid": vmid, "node": node, "name": q["name"], "pool": q["pool"], "tags": q["tags"], "status": "stopped"}
+            q["virtio0"] += ",size=3584M"
             s.vms[vmid].update(config=q, rules=[], ipset=None, options={}, maxdisk=2**30)
             data = f"UPID:{node}:create:"
         else:
@@ -80,6 +81,10 @@ class Proxmox(BaseHTTPRequestHandler):
                 vm["rules"].pop(0)
             else:
                 assert rest == "resize", rest
+                old, new = re.search(r"size=(\d+)([MG])", vm["config"]["virtio0"]), int(q["size"].removesuffix("G"))
+                step = new - int(old[1]) / (1024 if old[2] == "M" else 1)
+                assert 0 < step <= 50, "smaller, or too slow for the 10 seconds of Proxmox"
+                vm["config"]["virtio0"] = vm["config"]["virtio0"].replace(old[0], f"size={new}G")
         self.send_response(code)
         self.end_headers()
         self.wfile.write(json.dumps({"data": data}).encode())
@@ -213,18 +218,23 @@ class Test(unittest.TestCase):
         self.assertIn("ip=10.40.20.1/24", config["ipconfig0"])
         self.assertIn("import/debian-13.qcow2", config["virtio0"])
         self.assertEqual(config["cicustom"], p.VM["cicustom"])
-        self.assertIn(("PUT", f"/nodes/{p.NODES[2]}/qemu/1000/resize", {"disk": "virtio0", "size": "64G"}), self.s.calls)
+        self.assertIn("size=64G", config["virtio0"])
         self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
 
+    def test_the_name_says_microsoft_only_for_epitech(self):
+        self.assertEqual(p.vm_name("Bob.New@Epitech.eu"), "Bob-New-Epitech-eu-Microsoft-SSO")
+        self.assertEqual(p.vm_name("jo.doe@gmail.com"), "jo-doe-gmail-com")
+        self.assertEqual(p.vm_name("jo@notepitech.eu"), "jo-notepitech-eu")
+
     def test_the_size_that_an_admin_chose(self):
-        self.size = ["4 6144 100"]
-        self.s.broken = [("PUT", f"/nodes/{p.NODES[1]}/qemu/1001/resize")]
+        self.size = ["4 6144 120"]
+        self.s.broken = [("PUT", f"/nodes/{p.NODES[1]}/qemu/1001/firewall/options")]
         with self.assertRaises(OSError):
             self.later(p.serve, "bob.new@epitech.eu", "debian-13")
         self.later(p.serve, "bob.new@epitech.eu", "debian-13")
         config = self.s.vms[1001]["config"]
         self.assertEqual((config["cores"], config["memory"], self.s.vms[1001]["status"]), ("4", "6144", "running"))
-        self.assertEqual([q["size"] for _, path, q in self.s.calls if path.endswith("/resize")], ["100G", "100G"])
+        self.assertEqual([q["size"] for _, path, q in self.s.calls if path.endswith("/resize")], ["50G", "100G", "120G"])
         # A reinstall takes the size of the panel, even smaller. Without room on its node, nothing is erased.
         self.big_old_vm()
         with self.assertRaisesRegex(OSError, "free memory"):

@@ -60,6 +60,7 @@ VM = {
     "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
 }
 DISK = 32  # GB
+DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at once takes longer
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
@@ -143,7 +144,9 @@ def user_id(email):
 
 
 def vm_name(email):
-    return re.sub("[^A-Za-z0-9]", "-", user_id(email))[:63].strip("-")
+    # Only the people of Epitech sign in with Microsoft.
+    name = user_id(email) if email.lower().endswith("@epitech.eu") else email
+    return re.sub("[^A-Za-z0-9]", "-", name)[:63].strip("-")
 
 
 def open_database(path):
@@ -260,11 +263,20 @@ def tags_of(guest):
     return [tag for tag in re.split("[;, ]", guest.get("tags", "")) if tag]
 
 
+def grow(path, disk):
+    """Bring the disk to its size in steps. After a failure, it goes on from the size it has."""
+    number, unit = re.search(r"\bsize=(\d+)([MGT])", pve("GET", f"{path}/config")["virtio0"]).groups()
+    size = int(number) * {"M": 1 / 1024, "G": 1, "T": 1024}[unit]
+    for step in [*range(DISK_STEP, disk, DISK_STEP), disk]:
+        if step > size:
+            pve("PUT", f"{path}/resize", disk="virtio0", size=f"{step}G")
+
+
 def finish(guest, addresses, disk):
     """What is left between a new VM and a running one. Can be done twice."""
     path = f"/nodes/{guest['node']}/qemu/{guest['vmid']}"
     if guest["status"] != "running":
-        pve("PUT", f"{path}/resize", disk="virtio0", size=f"{disk}G")
+        grow(path, disk)
         check_isolation()
         set_firewall(path, addresses)
         pve("POST", f"{path}/status/start")
