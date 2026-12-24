@@ -28,7 +28,7 @@ let
   '';
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
-    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
+    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');

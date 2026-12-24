@@ -1,4 +1,4 @@
-"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, with which SSH keys, and to say that it is done."""
 
 import json
 import os
@@ -18,6 +18,9 @@ if words == ["list"]:
         print(*row)
 elif len(words) == 2 and words[0] == "offer":
     database.execute(f"UPDATE users SET os = '' WHERE email = ? AND os IS NULL AND {WAITING}", (words[1],))
+elif len(words) == 2 and words[0] == "keys":
+    for (keys,) in database.execute("SELECT ssh_keys FROM users WHERE email = ? AND ssh_keys != ''", (words[1],)):
+        print(keys)
 elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
     vmid, email = int(words[1]), words[2]
     # Only a VM that nobody has, only to a student who has none.
@@ -31,4 +34,4 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
 elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
     database.execute("UPDATE vms SET reinstall = NULL, ostype = NULL WHERE vmid = ?", (int(words[1]),))
 else:
-    sys.exit("refused: list, offer EMAIL, assign VMID EMAIL, or reinstalled VMID")
+    sys.exit("refused: list, offer EMAIL, keys EMAIL, assign VMID EMAIL, or reinstalled VMID")

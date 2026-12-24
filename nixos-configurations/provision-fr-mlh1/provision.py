@@ -115,12 +115,20 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise OSError(f"panel {words[0]}: {result.stderr.strip()[-300:]}")
     return result.stdout.splitlines()
+
+
+def ssh_keys(email):
+    """The public keys that the student gave to the panel, as Proxmox wants them."""
+    # Proxmox makes no VM at all with a key that ssh-keygen refuses: without it, there is still the console.
+    check = ["ssh-keygen", "-l", "-f", "-"]
+    keys = [key for key in panel("keys", email) if not subprocess.run(check, input=key, capture_output=True, text=True, timeout=10).returncode]
+    return {"sshkeys": urllib.parse.quote("\n".join(keys), safe="")} if keys else {}
 
 
 def user_id(email):
@@ -274,9 +282,10 @@ def serve(database, email, system, dry_run=False):
         if system not in SYSTEMS:
             raise Refused(f"the system {system} is unknown here")
         check_isolation()
+        keys = ssh_keys(email)
         node = freest_node()
         row = row or reserve(database, email, node, guests)
-        guests[row[0]] = create(email, system, *row, node)
+        guests[row[0]] = create(email, system, *row, node, **keys)
     vmid, *addresses = row
     guest = guests[vmid]
     # The number alone is not enough to hand over a machine: it could be someone else's.
@@ -324,6 +333,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
     number, kept, state = running[0], json.loads(running[1]), running[2]
     node, disk = kept.pop("node"), kept.pop("disk")
     if state == "started":
+        keys = ssh_keys(email)
         if guest and UNFINISHED not in tags_of(guest):
             log(f"{email}: erasing VM {vmid}")
             path = f"/nodes/{guest['node']}/qemu/{vmid}"
@@ -331,7 +341,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
                 pve("POST", f"{path}/status/stop")
             pve("DELETE", path)
             guest = None
-        finish(guest or create(email, system, *row, node, **kept), addresses, disk)
+        finish(guest or create(email, system, *row, node, **kept, **keys), addresses, disk)
         # From here, a new try must not erase the new VM.
         with database:
             database.execute("UPDATE reinstalls SET state = 'done' WHERE id = ?", (number,))

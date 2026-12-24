@@ -16,15 +16,24 @@ write_files:
 
       TekitUp - your educational sandbox
 
-      To connect with SSH, first add your key here. If it is on GitHub (change NAME):
+      To connect with SSH, give your key in the panel when you choose the system,
+      or add it here. If it is on GitHub (change NAME):
         install -d -m 700 ~/.ssh
         curl -fsS https://github.com/NAME.keys >> ~/.ssh/authorized_keys
         chmod 600 ~/.ssh/authorized_keys
-      Then, from your computer: ssh student@ADDRESS, with the IPv6 address of this VM (ip -6 a).
+      Then, from your computer: ssh student@ADDRESS (its IPv6: ip -6 a).
 
       Open from the Internet: SSH, HTTP and HTTPS, over IPv6.
       No production, no sensitive data. Network traffic is filtered and analyzed.
       Abuse suspends the account.
+
+  # The console opens its session when the VM starts, long before somebody looks at it. So the first key
+  # (the panel sends one by itself) shows the message again, once per start.
+  - path: /etc/profile.d/tekitup-console.sh
+    content: |
+      if [ -n "$BASH_VERSION" ] && [ "$(tty)" = /dev/ttyS0 ] && mkdir "$XDG_RUNTIME_DIR/console-opened" 2>/dev/null; then
+        read -rsn1 && clear && cat /etc/motd
+      fi
 
 runcmd:
   - chmod -x /etc/update-motd.d/* || true

@@ -1,8 +1,8 @@
 # VMs of the TekitUp students
 
 A student signs in to <https://panel.tekitup.net> with their Epitech account. Within 30 seconds,
-this service gives them the VM they already have, or lets them choose a system in the panel and creates
-their VM with it.
+this service gives them the VM they already have, or lets them choose a system in the panel, with their
+public SSH keys if they want, and creates their VM with it.
 
 - `provision.py`: the whole service. What a VM is made of is at the top.
 - `student-vendor.yaml`: what cloud-init does in each new VM. Copy it to the snippets of `proxmox-storage`.

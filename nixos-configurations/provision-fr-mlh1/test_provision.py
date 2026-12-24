@@ -98,7 +98,7 @@ class Test(unittest.TestCase):
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        self.assigned, self.offered, self.reinstalled, self.panel_is_down = {}, [], [], False
+        self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys = {}, [], [], False, []
         self.db = p.open_database(":memory:")
         self.addCleanup(self.db.close)
         self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
@@ -118,6 +118,8 @@ class Test(unittest.TestCase):
     def panel(self, order, *words):
         if order == "offer":
             self.offered += words
+        elif order == "keys":
+            return self.keys
         elif order == "reinstalled":
             if self.panel_is_down:
                 raise OSError("the panel is down")
@@ -164,6 +166,18 @@ class Test(unittest.TestCase):
         # The number of a machine that is not a student's is skipped.
         self.later(p.serve, "eve.new@epitech.eu", "debian-13")
         self.assertEqual(self.assigned["eve.new@epitech.eu"], 1003)
+
+    def test_the_ssh_keys_of_the_student_are_in_the_new_vm(self):
+        good = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+        self.keys = [good, good[:-9]]  # the second one is cut: Proxmox would refuse everything
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.big_old_vm()
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        for vmid in (1000, 1001):
+            self.assertEqual(unquote(self.s.vms[vmid]["config"]["sshkeys"]), good)
+        self.keys = []
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.assertNotIn("sshkeys", self.s.vms[1000]["config"])
 
     def test_a_failure_is_picked_up_where_it_stopped(self):
         path = f"/nodes/{p.NODES[1]}/qemu/1001"

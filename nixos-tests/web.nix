@@ -309,15 +309,21 @@ pkgs.testers.runNixOSTest {
         code, text = call(stranger, who, "GET", f"{site}/api/account", options=to)
         assert code == 200, text
         return json.loads(text)
-    def choose(who, system):
-        return call(stranger, who, "POST", f"{site}/api/system", {"system": system}, to)[0]
+    def choose(who, system, **keys):
+        return call(stranger, who, "POST", f"{site}/api/system", {"system": system, **keys}, to)[0]
+    key = " ".join(stranger.succeed("cat ${key}/key.pub").split()[:2])
     assert account("eve")["systems"] is None and choose("eve", "debian-13") == 409
     stranger.succeed(order("offer eve@example.org"), order("offer bob@example.org"))
     assert stranger.succeed(order("list")).strip().lower() == "eve@example.org ?"
     assert set(account("eve")["systems"]) == {"ubuntu-26.04", "debian-13", "almalinux-10"}
     assert account("bob")["systems"] is None and choose("bob", "debian-13") == 409
     assert choose("nobody", "debian-13") == 401 and choose("eve", "windows") == 400
-    assert choose("eve", "debian-13") == 202 and choose("eve", "ubuntu-26.04") == 409
+    # Only whole public keys, without their comment.
+    for bad in (key[:-8], key.replace("ssh-ed25519", "ssh-rsa"), "ssh-ed25519 AAAA", "hello", f"{key}\nhello", stranger.succeed("cat ${key}/key")):
+        assert choose("eve", "debian-13", sshKeys=bad) == 400, bad
+    assert choose("eve", "debian-13", sshKeys=f"\n{key} a: b\n") == 202 and choose("eve", "ubuntu-26.04") == 409
+    assert account("eve")["sshKeys"] == key == stranger.succeed(order("keys eve@example.org")).strip()
+    assert stranger.succeed(order("keys bob@example.org")) == ""
     stranger.succeed(order("offer eve@example.org"))  # does not take the choice back
     assert account("eve")["system"] == "Debian 13" and account("eve")["systems"] is None
     assert stranger.succeed(order("list")).strip().lower() == "eve@example.org debian-13"
