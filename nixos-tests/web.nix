@@ -242,6 +242,7 @@ pkgs.testers.runNixOSTest {
         stranger.wait_until_succeeds(f"curl -skf -m 10 {to} {site}/healthz", timeout=60)
         assert "TekitUp" in call(stranger, "nobody", "GET", f"{site}/api/brand", options=to)[1]
         assert call(stranger, "nobody", "GET", "http://panel.tekitup.net/", options=to)[0] == 301
+        assert f"location: {site}/" in stranger.succeed(f"curl -ski -m 10 {to} https://pve.tekitup.net/").lower()
         assert call(stranger, "nobody", "GET", f"{site}/api/vms", options=to)[0] == 401
         assert call(stranger, "ada", "GET", f"{site}/api/admin/users", options=to)[0] == 404
         for port in (3000, 3001, 8006):

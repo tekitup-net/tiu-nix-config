@@ -127,6 +127,12 @@ in
         '';
       };
     };
+    # The students used Proxmox itself before, at this address.
+    virtualHosts."pve.tekitup.net" = {
+      enableACME = true;
+      forceSSL = true;
+      globalRedirect = url;
+    };
   };
 
   security.acme = {
