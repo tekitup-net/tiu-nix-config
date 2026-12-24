@@ -266,7 +266,7 @@ pkgs.testers.runNixOSTest {
 
     # A VM with a serial port gets a text terminal, and the panel keeps the ticket for itself.
     # Its public IPv4 comes from its tag.
-    config = "-H 'Authorization: PVEAPIToken=panel@pve!panel=x' -d vga=serial0 -d 'tags=web;ip-191.96.88.80' --data-urlencode ipconfig0=ip=10.40.20.2/24,gw=10.40.20.254,ip6=2001:db8::102/64"
+    config = "-H 'Authorization: PVEAPIToken=panel@pve!panel=x' -d vga=memory=16,type=serial0 -d 'tags=web;ip-191.96.88.80' --data-urlencode ipconfig0=ip=10.40.20.2/24,gw=10.40.20.254,ip6=2001:db8::102/64"
     panel.succeed(f"curl -sf -X PUT {config} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/102/config")
     code, text = call(stranger, "bob", "GET", f"{site}/api/vms/102", options=to)
     assert code == 200 and json.loads(text)["ips"] == ["2001:db8::102", "191.96.88.80", "10.40.20.2"], text
