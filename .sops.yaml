@@ -10,6 +10,7 @@ keys:
   - &web_fr_mlh1 age1eu6g0rawg2tl9pfe23f303pv0jk7zk3ke9gnv2pvee06q4e2c3pqlc568m
   - &panel_fr_mlh1 age1v5l95cg3ekgzxqe89aqhrrcmepxchvqrdtyjkhjsm5umxxlkvy6st9rtqe
   - &provision_fr_mlh1 age187lzg3qnzkm9eywnw2znhencx0d3v8phjw8s7rjeve2kep46ds6syp8hy2
+  - &flow_fr_mlh1 age15zn3esmda8f6yy769m3f7gjevm03w3d8ul0fp0rym69nuwcemamqc8j6xg
 creation_rules:
   - path_regex: secrets/[^/]+\.(yaml|json|env|ini)$
     key_groups:
@@ -81,6 +82,13 @@ creation_rules:
     key_groups:
     - age:
       - *provision_fr_mlh1
+      pgp:
+      - *alarsan68
+      - *vmbr0
+  - path_regex: secrets/flow-fr-mlh1/[^/]+\.(yaml|json|env|ini)$
+    key_groups:
+    - age:
+      - *flow_fr_mlh1
       pgp:
       - *alarsan68
       - *vmbr0

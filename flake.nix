@@ -92,6 +92,7 @@
               lookingGlassModule = self.nixosModules."looking-glass";
             };
             provision = import ./nixos-tests/provision.nix { inherit pkgs; };
+            flows = import ./nixos-tests/flows.nix { inherit pkgs; };
             web = import ./nixos-tests/web.nix { inherit pkgs self; };
             weathermap = import ./nixos-tests/weathermap.nix {
               inherit pkgs;
@@ -110,6 +111,7 @@
           web-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           panel-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           provision-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
+          flow-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };
