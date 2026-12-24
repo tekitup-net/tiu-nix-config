@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PVE_URL = os.environ.get("PVE_URL", "https://pve.tekitup.net")
+PVE_URL = os.environ.get("PVE_URL", "https://pve.tekitup.net:8006")
 PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
 DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
 SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
