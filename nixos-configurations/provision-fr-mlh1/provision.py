@@ -290,21 +290,34 @@ def set_firewall(path, addresses):
 
 
 def create(who, system, vmid, ipv4, ipv6, node, speed=DISK_SPEED, **kept):
-    tags = ";".join([UNFINISHED, *kept.pop("tags", [])])
+    tags = kept.pop("tags", [])
     log(f"{who}: creating VM {vmid} with {system} on {node} ({ipv4}, {ipv6})")
     pve(
         "POST",
         f"/nodes/{node}/qemu",
         vmid=vmid,
-        name=vm_name(who),
+        name=new_name(vmid),
         description=f"Student: {who.split()[0]}\n\nSystem: {system}\n\nIPv4: {ipv4}\n\nIPv6: {ipv6}",
         pool=POOL,
-        tags=tags,
         ipconfig0=f"ip={ipv4}/{IPV4.prefixlen},gw={IPV4_GATEWAY},ip6={ipv6}/{IPV6.prefixlen},gw6={IPV6_GATEWAY}",
         **{**VM, "virtio0": ",".join(filter(None, [VM["virtio0"] % system, speed])), **kept},
     )
     # The list of Proxmox is late: it may still miss this VM, or show the one just erased.
-    return {"vmid": vmid, "node": node, "name": vm_name(who), "status": "stopped", "tags": tags, "pool": POOL}
+    return mark({"vmid": vmid, "node": node, "name": new_name(vmid), "status": "stopped", "pool": POOL}, who, tags)
+
+
+def new_name(vmid):
+    return f"new-{vmid}"
+
+
+def mark(guest, who, tags=()):
+    """Give a VM just created its name and its tag "not ready", at once: until then, its name says that it is not ready."""
+    # Not in its creation: Proxmox checks the right to set a tag before it puts the VM in the pool, which gives this right.
+    if guest["name"] == new_name(guest["vmid"]) and guest.get("pool") == POOL:
+        change = {"name": vm_name(who), "tags": ";".join([UNFINISHED, *tags])}
+        pve("PUT", f"/nodes/{guest['node']}/qemu/{guest['vmid']}/config", **change)
+        guest.update(change)
+    return guest
 
 
 def tags_of(guest):
@@ -368,7 +381,7 @@ def serve(database, email, system, dry_run=False):
             return
         guests[row[0]] = create(who, system, *row, node, **size, **keys)
     vmid, *addresses = row
-    guest = guests[vmid]
+    guest = mark(guests[vmid], who)
     # The number alone is not enough to hand over a machine: it could be someone else's.
     if guest["name"].lower() != vm_name(who).lower():
         raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(who)}: assign it by hand in the panel")
@@ -387,7 +400,7 @@ def theirs(database, email, vmid):
     guest = get_guests().get(vmid)
     if row is None:
         raise Refused(f"VM {vmid} is not theirs in infra.db, it is not changed")
-    if guest and (guest["name"].lower() != vm_name(who).lower() or guest.get("pool") != POOL):
+    if guest and (guest["name"].lower() not in (vm_name(who).lower(), new_name(vmid)) or guest.get("pool") != POOL):
         raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not changed")
     return who, row, guest
 
@@ -473,6 +486,8 @@ def reinstall(database, email, system, vmid, dry_run=False):
     node, disk = kept.pop("node"), kept.pop("disk")
     if state == "started":
         keys = ssh_keys(email)
+        if guest:
+            mark(guest, who, kept["tags"])
         if guest and UNFINISHED not in tags_of(guest):
             log(f"{email}: erasing VM {vmid}")
             erase(guest)

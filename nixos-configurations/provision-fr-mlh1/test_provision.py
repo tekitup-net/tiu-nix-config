@@ -41,7 +41,8 @@ class Proxmox(BaseHTTPRequestHandler):
         elif re.fullmatch(r"/nodes/[^/]+/qemu", path):
             vmid, node = int(q["vmid"]), path.split("/")[2]
             assert vmid not in s.vms, "the VM exists"
-            s.vms[vmid] = {"vmid": vmid, "node": node, "name": q["name"], "pool": q["pool"], "tags": q["tags"], "status": "stopped"}
+            assert "tags" not in q, "403 Permission check failed (VM.Config.Options): it is not in the pool yet"
+            s.vms[vmid] = {"vmid": vmid, "node": node, "name": q["name"], "pool": q["pool"], "status": "stopped"}
             q["virtio0"] += ",size=3584M"
             s.vms[vmid].update(config=q, rules=[], ipset=None, options={}, maxdisk=2**30)
             data = f"UPID:{node}:create:"
@@ -63,6 +64,7 @@ class Proxmox(BaseHTTPRequestHandler):
                 data = vm["config"]
             elif rest == "config" and "tags" in q | dict.fromkeys(q.get("delete", "").split(",")):
                 vm["tags"] = q.get("tags", "")
+                vm["name"] = q.get("name", vm["name"])
             elif rest == "config":
                 vm["config"].update(q)
             elif rest == "firewall/options":
@@ -333,7 +335,7 @@ class Test(unittest.TestCase):
         self.assertEqual((again["name"], again["ipset"]), (second["name"], second["ipset"]))
         self.assertIn("almalinux-10", again["config"]["virtio0"])
         self.later(p.reinstall, ada, "debian-13", 1000)
-        self.assertEqual((self.s.vms[1000]["config"]["name"], self.s.vms[1001]), (p.vm_name(ada), again))
+        self.assertEqual((self.s.vms[1000]["name"], self.s.vms[1001]), (p.vm_name(ada), again))
         # The first one is gone from Proxmox and from the panel: it is the one made again.
         del self.s.vms[1000]
         self.given = ["1001"]
@@ -433,8 +435,9 @@ class Test(unittest.TestCase):
     def test_a_failed_reinstall_continues_and_never_erases_the_new_vm(self):
         net0 = self.big_old_vm()
         path = f"/nodes/{p.NODES[2]}/qemu"
-        self.s.broken = [("DELETE", f"{path}/1000"), ("POST", path), ("POST", f"{path}/1000/status/start")]
-        for _ in range(3):
+        # The third one: between the creation and its tag.
+        self.s.broken = [("DELETE", f"{path}/1000"), ("POST", path), ("PUT", f"{path}/1000/config"), ("POST", f"{path}/1000/status/start")]
+        for _ in range(4):
             with self.assertRaises(OSError):
                 self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         self.panel_is_down = True
@@ -444,6 +447,7 @@ class Test(unittest.TestCase):
         self.panel_is_down = False
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         self.assertEqual(self.s.vms[1000]["config"]["net0"], net0)
+        self.assertEqual(self.s.vms[1000]["tags"], "overclock")
         self.assertEqual(sum(call[0] == "DELETE" and call[1] == f"{path}/1000" for call in self.s.calls), 2)
         # Asked again later, it is done again.
         self.later(p.reinstall, "ada.old@epitech.eu", "almalinux-10", 1000)
