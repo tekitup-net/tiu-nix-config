@@ -39,6 +39,7 @@ STORAGE = "proxmox-storage"
 POOL = "customers"
 SYSTEMS = {"ubuntu-26.04", "debian-13", "almalinux-10"}  # the panel has the same list, see update-images.sh
 UNFINISHED = "provisioning"  # tag of a VM that is not ready yet
+SEIZED = "seizure"  # a tag that an admin puts: the VM is evidence, nobody gets it
 IPV4 = ipaddress.ip_network("10.40.20.0/24")
 IPV4_GATEWAY = "10.40.20.254"
 IPV6 = ipaddress.ip_network("2a0c:b641:891:1::/64")
@@ -314,6 +315,8 @@ def new_name(vmid):
 
 def check_owner(guest, who):
     """infra.db says whose VM it is. Its number alone is not enough: Proxmox could have another machine there."""
+    if SEIZED in tags_of(guest):
+        raise Refused(f"VM {guest['vmid']} has the tag {SEIZED}: it is not given and not changed, and its owner gets no other one")
     if guest["name"] != new_name(guest["vmid"]) and owner_tag(who) not in tags_of(guest):
         raise Refused(f"VM {guest['vmid']}, {guest['name']}, does not have the tag {owner_tag(who)}: it is not changed")
 

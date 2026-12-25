@@ -51,6 +51,9 @@ The list of the students is encrypted, one address per line. Commit and push aft
   Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the
   same number and addresses. A student can do the same with "Delete server".
 - **Delete it for good:** first remove the student from the list, then do the same.
+- **Seize a VM, for an abuse report:** in Proxmox, stop it, add the tag `seizure`, set Protection to Yes and Start at boot
+  to No. Then in the admin pages of the panel, set its customer to "Not assigned". Its owner does not get it back, and no
+  other one, until the tag is removed. A restoration or a change by hand in Proxmox is still possible.
 - **Block a student and keep the VM:** remove them from the list, set the customer to "Not assigned", stop the VM.
 
 Do not use "Delete server" in the admin pages: the panel has no right to delete, so it stops the VM and then fails.

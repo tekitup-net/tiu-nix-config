@@ -314,6 +314,15 @@ class Test(unittest.TestCase):
         self.delete(ada, 1000)
         self.assertNotIn(1000, self.s.vms)
 
+    def test_a_seized_vm_is_left_alone(self):
+        ada = "ada.old@epitech.eu"
+        self.big_old_vm()
+        self.s.vms[1000].update(tags="owner-ada.old;seizure", status="stopped")
+        for work in ((p.serve, ada, "-"), (p.serve, ada, "debian-13"), (p.delete, ada, 1000), (p.reinstall, ada, "debian-13", 1000), (p.resize, ada, 1000, "2", "4096", "64")):
+            with self.subTest(work=work), self.assertRaisesRegex(p.Refused, "has the tag seizure"):
+                self.later(*work)
+        self.assertEqual((self.s.calls, self.assigned, self.offered), ([], {}, []))
+
     def test_the_size_that_an_admin_chose(self):
         self.size = ["4 6144 120"]
         self.s.broken = [("PUT", f"/nodes/{p.NODES[1]}/qemu/1001/firewall/options")]
