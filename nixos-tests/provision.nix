@@ -152,6 +152,12 @@ pkgs.testers.runNixOSTest {
     assert cores(1002) == ["2", "4096"], cores(1002)
     assert "bob@epitech.eu 2: creating VM 1002 with ubuntu-26.04" in provision.succeed("journalctl -u provision -o cat")
 
+    # The two VMs of Bob may talk to each other at once, until he disconnects them.
+    wait("SELECT asker, other, open FROM vm_links", "1002|1001|1")
+    outside.succeed("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1001/firewall/rules | grep -q 'link made in the panel'")
+    sql("DELETE FROM vm_links")
+    provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1001 and VM 1002: not linked any more'", timeout=60)
+
     # Two VMs may talk to each other once both owners said yes, still after a reinstallation, and until one says no.
     def first_rule(vmid):
         url = f"http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{vmid}/firewall/rules"

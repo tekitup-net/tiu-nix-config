@@ -1,4 +1,8 @@
-"""What provision-fr-mlh1 may ask over SSH: who waits for a VM, a new system, a new size or a deletion, with which SSH keys, which VMs may talk to each other, to wait for the next one who asks, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM, a new system, a new size or a deletion,
+with which SSH keys, which VMs may talk to each other, to wait for the next one who asks, and to say that it is done.
+
+What each column means is written in one place: "how a request travels", in src/db.js of our fork of the panel.
+"""
 
 import hashlib
 import json
@@ -63,6 +67,11 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
         sys.exit("refused: the VM is taken, or the student is unknown or has enough")
     # A new system, unlike a VM that existed before: the panel waits for the end of cloud-init.
     database.execute(f"UPDATE vms SET setup = {NOW} WHERE vmid = ? AND EXISTS (SELECT 1 FROM users WHERE id = user_id AND os != '')", (vmid,))
+    # The VMs of one person may talk to each other, until they disconnect them in the panel.
+    database.execute(
+        "INSERT OR IGNORE INTO vm_links (asker, other, accepted) SELECT ?1, vmid, 1 FROM vms"
+        " WHERE vmid != ?1 AND user_id = (SELECT user_id FROM vms WHERE vmid = ?1)", (vmid,)
+    )
     # This system is not for the next one.
     database.execute("UPDATE users SET os = NULL WHERE email = ?", (email,))
     detail = json.dumps({"email": email})

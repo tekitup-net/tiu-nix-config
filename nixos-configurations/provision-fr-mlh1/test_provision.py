@@ -291,6 +291,16 @@ class Test(unittest.TestCase):
             self.do_links("1000 1001 1", "1000 1009 0")
         with mock.patch.object(p, "MAX_LINKS", 1), self.assertRaisesRegex(p.Refused, "already 1"):
             self.do_links("1000 1001 1", "1001 1009 0")
+        # Two VMs of the same person do not count.
+        self.add("Ada.Old@epitech.eu 2", "10.40.20.10", 1010)
+        self.s.vms[1010] = {**ada, "vmid": 1010, "rules": []}
+        self.s.late = None
+        with mock.patch.object(p, "MAX_LINKS", 1):
+            self.do_links("1000 1001 1", "1010 1000 0")
+        self.assertEqual(len(self.s.vms[1010]["rules"]), 1)
+        self.db.execute("DELETE FROM links WHERE b = 1001")  # only the pair of hers is left
+        with mock.patch.object(p, "MAX_LINKS", 1):
+            p.link(self.db, 1000, 1001, True)
         # A VM that is gone from Proxmox does not keep the other one open.
         del self.s.vms[1000]
         self.do_links()

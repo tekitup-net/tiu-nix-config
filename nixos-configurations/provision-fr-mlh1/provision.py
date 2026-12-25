@@ -69,7 +69,8 @@ MAX_EXTRA = 60  # VMs that are not the first one of a person, for everybody: eac
 MAX_MEMORY = 380  # GB used on all the nodes, then only first VMs: two nodes must be able to run everything during an update
 DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at once takes longer
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
-MAX_LINKS = 30  # pairs of VMs that may talk to each other: a stolen panel must not undo the isolation of all the students
+# Pairs of VMs of two different people that may talk to each other: a stolen panel must not undo the isolation of all the students.
+MAX_LINKS = 30
 MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -127,7 +128,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "changes", "resized VMID", "deleted VMID", "full EMAIL|VMID", "links", "linked VMID VMID", "wait STATE"."""
+    """Run one of the orders the panel accepts: see provisioning.py of panel-fr-mlh1, which refuses all the others."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -139,7 +140,8 @@ def ssh_keys(email):
     """The public keys that the student gave to the panel, as Proxmox wants them."""
     # Proxmox makes no VM at all with a key that ssh-keygen refuses: without it, there is still the console.
     check = ["ssh-keygen", "-l", "-f", "-"]
-    keys = [key for key in panel("keys", email) if not subprocess.run(check, input=key, capture_output=True, text=True, timeout=10).returncode]
+    good = lambda key: not subprocess.run(check, input=key, capture_output=True, text=True, timeout=10).returncode
+    keys = [key for key in panel("keys", email) if good(key)]
     return {"sshkeys": urllib.parse.quote("\n".join(keys), safe="")} if keys else {}
 
 
@@ -262,7 +264,8 @@ def freest_node(memory, extra=False):
 
 def check_isolation():
     out = [r for r in pve("GET", f"/cluster/firewall/groups/{ISOLATION}") if r["type"] == "out" and r.get("enable")]
-    blocked = {net for r in out if r["action"] == "DROP" and not {"proto", "dport", "source"} & r.keys() for net in r.get("dest", "").split(",")}
+    whole = [r for r in out if r["action"] == "DROP" and not {"proto", "dport", "source"} & r.keys()]
+    blocked = {net for r in whole for net in r.get("dest", "").split(",")}
     if BLOCKED - blocked or any(r["action"] == "ACCEPT" for r in out):
         raise Refused(f"the group {ISOLATION} does not block {sorted(BLOCKED - blocked)}, or accepts something: no new VM")
 
@@ -544,7 +547,10 @@ def link(database, a, b, allowed):
     known = dict(database.execute("SELECT vmid, ipv6_address FROM assignments WHERE vmid IN (?, ?)", (a, b)))
     if a == b or len(known) != 2:
         raise Refused(f"VM {a} or VM {b} is not in infra.db: link them by hand")
-    if allowed and database.execute("SELECT COUNT(*) FROM links").fetchone()[0] >= MAX_LINKS:
+    rows = database.execute("SELECT vmid, user_id FROM assignments")
+    owner = {vmid: user.removesuffix(user_id("")).split()[0].lower() for vmid, user in rows}
+    between = [pair for pair in database.execute("SELECT a, b FROM links") if owner.get(pair[0]) != owner.get(pair[1])]
+    if allowed and owner[a] != owner[b] and len(between) >= MAX_LINKS:
         raise Refused(f"already {MAX_LINKS} pairs of VMs, look at who asks for them")
     let_through(a, known[b], allowed)
     let_through(b, known[a], allowed)
