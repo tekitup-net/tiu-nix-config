@@ -39,7 +39,7 @@ STORAGE = "proxmox-storage"
 POOL = "customers"
 SYSTEMS = {"ubuntu-26.04", "debian-13", "almalinux-10"}  # the panel has the same list, see update-images.sh
 UNFINISHED = "provisioning"  # tag of a VM that is not ready yet
-SEIZED = "seizure"  # a tag that an admin puts: the VM is evidence, nobody gets it
+SEIZED = "seizure"  # a tag that an admin puts: the VM is evidence. The panel shows it as suspended
 IPV4 = ipaddress.ip_network("10.40.20.0/24")
 IPV4_GATEWAY = "10.40.20.254"
 IPV6 = ipaddress.ip_network("2a0c:b641:891:1::/64")
@@ -315,8 +315,6 @@ def new_name(vmid):
 
 def check_owner(guest, who):
     """infra.db says whose VM it is. Its number alone is not enough: Proxmox could have another machine there."""
-    if SEIZED in tags_of(guest):
-        raise Refused(f"VM {guest['vmid']} has the tag {SEIZED}: it is not given and not changed, and its owner gets no other one")
     if guest["name"] != new_name(guest["vmid"]) and owner_tag(who) not in tags_of(guest):
         raise Refused(f"VM {guest['vmid']}, {guest['name']}, does not have the tag {owner_tag(who)}: it is not changed")
 
@@ -362,7 +360,10 @@ def get_guests():
 def serve(database, email, system, dry_run=False):
     """Bring one student from "no VM in the panel" to "their VM in the panel"."""
     guests, given = get_guests(), {int(vmid) for vmid in panel("servers", email)}
-    who, row = next((who, row) for who, row in servers(database, email) if row is None or row[0] not in given)
+    known = list(servers(database, email))
+    if any(row and row[0] in given and SEIZED in tags_of(guests.get(row[0], {})) for _, row in known):
+        return  # no other VM, and the panel says why
+    who, row = next((who, row) for who, row in known if row is None or row[0] not in given)
     if dry_run:
         guest = guests.get(row[0]) if row else None
         if guest is None:
@@ -392,7 +393,7 @@ def serve(database, email, system, dry_run=False):
     vmid, *addresses = row
     check_owner(guests[vmid], who)
     guest = mark(guests[vmid], who)
-    if UNFINISHED in tags_of(guest):
+    if UNFINISHED in tags_of(guest) and SEIZED not in tags_of(guest):
         finish(guest, addresses, size_of(email).get("disk", DISK))
     if guest.get("pool") != POOL:
         # Left to a human: the right to do it is the right to delete any VM.
@@ -411,6 +412,8 @@ def theirs(database, email, vmid):
         if guest.get("pool") != POOL:
             raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not changed")
         check_owner(guest, who)
+        if SEIZED in tags_of(guest):
+            raise Refused(f"VM {vmid} has the tag {SEIZED}: it is not changed")
     return who, row, guest
 
 
@@ -520,8 +523,11 @@ def reinstall(database, email, system, vmid, dry_run=False):
 def let_through(vmid, address, allowed):
     """Let a VM open connections to the address of another one, or not any more. Can be done twice."""
     guest = get_guests().get(vmid)
-    if guest is None and not allowed:
+    seized = guest and SEIZED in tags_of(guest)
+    if not allowed and (guest is None or seized):
         return
+    if seized:
+        raise Refused(f"VM {vmid} has the tag {SEIZED}: it is not changed")
     if guest is None or guest.get("pool") != POOL:
         raise Refused(f"VM {vmid} is missing or not in the pool {POOL}")
     rules = f"/nodes/{guest['node']}/qemu/{vmid}/firewall/rules"

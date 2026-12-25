@@ -314,14 +314,22 @@ class Test(unittest.TestCase):
         self.delete(ada, 1000)
         self.assertNotIn(1000, self.s.vms)
 
-    def test_a_seized_vm_is_left_alone(self):
+    def test_a_seized_vm_is_shown_and_never_changed(self):
         ada = "ada.old@epitech.eu"
         self.big_old_vm()
-        self.s.vms[1000].update(tags="owner-ada.old;seizure", status="stopped")
-        for work in ((p.serve, ada, "-"), (p.serve, ada, "debian-13"), (p.delete, ada, 1000), (p.reinstall, ada, "debian-13", 1000), (p.resize, ada, 1000, "2", "4096", "64")):
+        self.s.vms[1000].update(tags="owner-ada.old;seizure;provisioning", status="stopped")
+        self.later(p.serve, ada, "-")
+        self.assertEqual((self.assigned, self.offered), ({ada: 1000}, []), "the panel shows it as suspended")
+        self.given = ["1000"]
+        for system in ("-", "debian-13"):
+            self.later(p.serve, ada, system)
+        self.assertEqual((self.assigned, self.offered), ({ada: 1000}, []), "and she gets no other one")
+        for work in ((p.delete, ada, 1000), (p.reinstall, ada, "debian-13", 1000), (p.resize, ada, 1000, "2", "4096", "64"), (p.let_through, "2a0c::1", True)):
             with self.subTest(work=work), self.assertRaisesRegex(p.Refused, "has the tag seizure"):
-                self.later(*work)
-        self.assertEqual((self.s.calls, self.assigned, self.offered), ([], {}, []))
+                self.s.late = None
+                work[0](1000, *work[1:]) if work[0] is p.let_through else work[0](self.db, *work[1:])
+        p.let_through(1000, "2a0c::1", False)
+        self.assertEqual(self.s.calls, [])
 
     def test_the_size_that_an_admin_chose(self):
         self.size = ["4 6144 120"]
