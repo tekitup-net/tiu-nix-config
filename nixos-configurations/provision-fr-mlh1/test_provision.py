@@ -125,6 +125,10 @@ class Test(unittest.TestCase):
         self.s.late = None
         work(self.db, *words)
 
+    def delete(self, *words):
+        with mock.patch.object(p.time, "sleep", lambda _: setattr(self.s, "late", None)):
+            self.later(p.delete, *words)
+
     def panel(self, order, *words):
         if order == "offer":
             self.offered += words
@@ -307,7 +311,7 @@ class Test(unittest.TestCase):
                     self.later(*work)
         self.assertEqual((self.s.calls, self.assigned), ([], {}))
         vm["tags"] = "overclock;owner-ada.old"
-        self.later(p.delete, ada, 1000)
+        self.delete(ada, 1000)
         self.assertNotIn(1000, self.s.vms)
 
     def test_the_size_that_an_admin_chose(self):
@@ -420,9 +424,10 @@ class Test(unittest.TestCase):
         ada = "ada.old@epitech.eu"
         self.big_old_vm()
         before = p.find(self.db, ada)
-        self.later(p.delete, ada, 1000)
+        with mock.patch.object(p.time, "sleep"):
+            self.later(p.delete, ada, 1000)
         self.assertNotIn(1000, self.s.vms)
-        self.assertEqual(self.told, [], "Proxmox may still show it: the panel is told at the next round")
+        self.assertEqual(self.told, [], "Proxmox still shows it: the panel is not told")
         self.later(p.delete, ada, 1000)
         self.assertEqual(self.told, [("deleted", 1000)])
         self.later(p.serve, "bob.new@epitech.eu", "debian-13")
@@ -542,9 +547,13 @@ class Test(unittest.TestCase):
             if allowed:
                 raise p.Refused("broken")
 
-        def panel(order):
-            answer = next({"list": rounds, "changes": changes, "links": wanted}[order])
-            if isinstance(answer, OSError):
+        waits, states = iter([["a"], OSError("panel is down"), KeyboardInterrupt()]), []
+
+        def panel(order, *words):
+            answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits}[order])
+            if order == "wait":
+                states.append(words)
+            if isinstance(answer, BaseException):
                 raise answer
             return answer
 
@@ -557,10 +566,11 @@ class Test(unittest.TestCase):
             changed.append(words)
 
         with mock.patch.multiple(p, serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, open_database=lambda _: self.db), mock.patch.object(
-            p.time, "sleep", side_effect=[None, None, KeyboardInterrupt]
-        ):
+            p.time, "sleep"
+        ) as sleep:
             with self.assertRaises(KeyboardInterrupt):
                 p.main()
+        self.assertEqual((states, sleep.call_count), ([(), ("a",), ("a",)], 1))
         self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
         self.assertEqual(changed, [("bob@epitech.eu", 1005), ("eve@epitech.eu", 1007, "2", "4096", "32")])
         self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])

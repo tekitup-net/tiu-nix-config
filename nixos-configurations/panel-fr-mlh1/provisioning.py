@@ -1,23 +1,30 @@
-"""What provision-fr-mlh1 may ask over SSH: who waits for a VM, a new system, a new size or a deletion, with which SSH keys, which VMs may talk to each other, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM, a new system, a new size or a deletion, with which SSH keys, which VMs may talk to each other, to wait for the next one who asks, and to say that it is done."""
 
+import hashlib
 import json
 import os
 import sqlite3
 import sys
+import time
 
 words = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
 database = sqlite3.connect("file:/var/lib/pve-panel/panel.db?mode=rw", uri=True, timeout=20, isolation_level=None)
 WAITING = "NOT is_admin AND NOT deleting AND (SELECT COUNT(*) FROM vms WHERE user_id = users.id) < max_servers"
 NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
+USERS = f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"
+REINSTALLS = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"
+# What the owners ask for the VMs that exist: "email vmid delete", or "email vmid cores MB GB".
+CHANGES = "SELECT email, vmid, CASE WHEN remove THEN 'delete' ELSE resize END FROM vms JOIN users ON users.id = user_id WHERE remove OR resize != 'full' ORDER BY vmid"
+# The pairs that both owners want, and 1 once the firewall lets them through.
+LINKS = "SELECT asker, other, open FROM vm_links WHERE accepted ORDER BY asker, other"
 
 if words == ["list"]:
     # Fails until the panel has started once with the quotas: before that, "os" can be the system of a VM that exists.
     database.execute("SELECT resize FROM vms LIMIT 1")
     # The system: "-" before the offer, "?" before the choice.
-    for email, system in database.execute(f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"):
+    for email, system in database.execute(USERS):
         print(email, "-" if system is None else "?" if system in ("", "full") else system)
-    reinstalls = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"
-    for row in database.execute(reinstalls):
+    for row in database.execute(REINSTALLS):
         print(*row)
 elif len(words) == 2 and words[0] == "offer":
     database.execute(f"UPDATE users SET os = '' WHERE email = ? AND os IS NULL AND {WAITING}", (words[1],))
@@ -25,9 +32,7 @@ elif len(words) == 2 and words[0] == "keys":
     for (keys,) in database.execute("SELECT ssh_keys FROM users WHERE email = ? AND ssh_keys != ''", (words[1],)):
         print(keys)
 elif words == ["changes"]:
-    # What the owners ask for the VMs that exist: "email vmid delete", or "email vmid cores MB GB".
-    asked = "SELECT email, vmid, CASE WHEN remove THEN 'delete' ELSE resize END FROM vms JOIN users ON users.id = user_id"
-    for row in database.execute(f"{asked} WHERE remove OR resize != 'full' ORDER BY vmid"):
+    for row in database.execute(CHANGES):
         print(*row)
 elif len(words) == 2 and words[0] == "resized" and words[1].isdecimal():
     database.execute("UPDATE vms SET resize = NULL WHERE vmid = ?", (int(words[1]),))
@@ -66,11 +71,20 @@ elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
     database.execute(f"UPDATE vms SET reinstall = NULL, ostype = NULL, setup = {NOW} WHERE vmid = ?", (int(words[1]),))
     # Its firewall is new too.
     database.execute("UPDATE vm_links SET open = 0 WHERE ? IN (asker, other)", (int(words[1]),))
+elif len(words) in (1, 2) and words[0] == "wait":
+    # Answers when the state is no longer the one given, after 25 s at most.
+    end = time.monotonic() + 25
+    while True:
+        rows = [database.execute(query).fetchall() for query in (USERS, REINSTALLS, CHANGES, LINKS)]
+        state = hashlib.sha256(repr(rows).encode()).hexdigest()
+        if words[1:] != [state] or time.monotonic() > end:
+            break
+        time.sleep(0.5)
+    print(state)
 elif words == ["links"]:
-    # The pairs that both owners want, and 1 once the firewall lets them through.
-    for row in database.execute("SELECT asker, other, open FROM vm_links WHERE accepted ORDER BY asker, other"):
+    for row in database.execute(LINKS):
         print(*row)
 elif len(words) == 3 and words[0] == "linked" and words[1].isdecimal() and words[2].isdecimal():
     database.execute("UPDATE vm_links SET open = 1 WHERE accepted AND asker = ? AND other = ?", (int(words[1]), int(words[2])))
 else:
-    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, or linked VMID VMID")
+    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, linked VMID VMID, or wait STATE")

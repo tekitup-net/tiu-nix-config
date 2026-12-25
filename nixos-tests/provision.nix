@@ -89,7 +89,6 @@ pkgs.testers.runNixOSTest {
           );
           systemd.services.provision.environment = {
             PVE_URL = "http://${nodes.outside.networking.primaryIPAddress}:8006";
-            INTERVAL = "4";
           };
           sops.secrets = {
             pve_token.path = pkgs.writeText "pve_token" "t";
@@ -185,6 +184,11 @@ pkgs.testers.runNixOSTest {
     sql("UPDATE users SET os = 'debian-13', vm_size = '1 2048 32' WHERE id = 2")
     wait("SELECT vmid, user_id FROM vms ORDER BY vmid", "1000|1 1001|2 1002|2")
     assert cores(1002) == ["1", "2048"], cores(1002)
+
+    # Someone who signs in does not wait for the next round.
+    outside.succeed("sleep 5")
+    sql("UPDATE users SET max_servers = 3 WHERE id = 2")
+    outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT LENGTH(os) FROM users WHERE id = 2")" = 0 ]', timeout=6)
 
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]

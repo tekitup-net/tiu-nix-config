@@ -4,7 +4,7 @@ with the system and the size they choose there. Erase and make again, delete, or
 of the VM of those who ask for it.
 Let two VMs through the firewall when both owners want it.
 
-Every 30 seconds, ask the panel who is waiting. What failed is tried again where it stopped,
+The panel answers as soon as someone asks for something. What failed is tried again where it stopped,
 and a restart loses nothing.
 """
 
@@ -27,7 +27,7 @@ PVE_URL = os.environ.get("PVE_URL", "https://10.30.10.212:8006")  # HV-MUL-TIU-I
 PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
 DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
 SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
-INTERVAL = int(os.environ.get("INTERVAL", 30))  # seconds
+INTERVAL = 30  # seconds, only while the panel does not answer
 
 # The certificate of a node is signed by the cluster and names its IP address. Python also wants
 # a "key usage" that Proxmox does not put in its CA. The signature and the address are still checked.
@@ -126,7 +126,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "changes", "resized VMID", "deleted VMID", "full EMAIL|VMID", "links", "linked VMID VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "changes", "resized VMID", "deleted VMID", "full EMAIL|VMID", "links", "linked VMID VMID", "wait STATE"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -427,17 +427,22 @@ def erase(guest):
 def delete(database, email, vmid):
     """Delete the VM of a student. Its number and its addresses stay theirs, for their next one."""
     _, _, guest = theirs(database, email, vmid)
-    if guest is None:
-        # Said at the next round only: the list of Proxmox is late, and would give them the VM just deleted.
-        panel("deleted", vmid)
-        log(f"{email}: VM {vmid} is deleted")
-        return
-    check_erased(database)
-    with database:
-        # Counted with the reinstallations, before: a failure must not hide it.
-        database.execute("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, 'deleted', 'told')", (vmid,))
-    log(f"{email}: deleting VM {vmid}")
-    erase(guest)
+    if guest:
+        check_erased(database)
+        with database:
+            # Counted with the reinstallations, before: a failure must not hide it.
+            database.execute("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, 'deleted', 'told')", (vmid,))
+        log(f"{email}: deleting VM {vmid}")
+        erase(guest)
+        # The list of Proxmox is late: told too early, the panel would give them the VM just deleted.
+        for _ in range(15):
+            time.sleep(2)
+            if vmid not in get_guests():
+                break
+        else:
+            return
+    panel("deleted", vmid)
+    log(f"{email}: VM {vmid} is deleted")
 
 
 def resize(database, email, vmid, *size):
@@ -560,6 +565,7 @@ def main(dry_run=False):
         # It would give the addresses of the VMs that exist to new students.
         sys.exit(f"{DATA}/infra.db knows no VM: copy the real one there first")
     failures, refused = {}, set()  # email or link: (tries, time of the next one)
+    state = []  # of the panel, at the start of a round
 
     def attempt(name, work, *words):
         tries, after = failures.get(name, (0, 0))
@@ -611,7 +617,11 @@ def main(dry_run=False):
             log(f"cannot tell which VMs to link: {error}")
         if dry_run:
             return
-        time.sleep(INTERVAL)
+        try:
+            # Until someone asks for something, or 25 s for what is tried again.
+            state = panel("wait", *state)
+        except (OSError, subprocess.TimeoutExpired):
+            time.sleep(INTERVAL)
 
 
 if __name__ == "__main__":

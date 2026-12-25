@@ -1,6 +1,6 @@
 # VMs of the TekitUp students
 
-A student signs in to <https://panel.tekitup.net> with their Epitech account. Within 30 seconds,
+A student signs in to <https://panel.tekitup.net> with their Epitech account. Within a few seconds,
 this service gives them the VM they already have, or lets them choose a system in the panel, with their
 public SSH keys if they want, and creates their VM with it.
 
