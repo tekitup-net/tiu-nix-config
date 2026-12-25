@@ -1,4 +1,4 @@
-"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, with which SSH keys, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, with which SSH keys, which VMs may talk to each other, and to say that it is done."""
 
 import json
 import os
@@ -45,5 +45,13 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
     database.execute("INSERT INTO audit_log (vmid, action, detail) VALUES (?, 'vm_creator_assign', ?)", (vmid, detail))
 elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
     database.execute(f"UPDATE vms SET reinstall = NULL, ostype = NULL, setup = {NOW} WHERE vmid = ?", (int(words[1]),))
+    # Its firewall is new too.
+    database.execute("UPDATE vm_links SET open = 0 WHERE ? IN (asker, other)", (int(words[1]),))
+elif words == ["links"]:
+    # The pairs that both owners want, and 1 once the firewall lets them through.
+    for row in database.execute("SELECT asker, other, open FROM vm_links WHERE accepted ORDER BY asker, other"):
+        print(*row)
+elif len(words) == 3 and words[0] == "linked" and words[1].isdecimal() and words[2].isdecimal():
+    database.execute("UPDATE vm_links SET open = 1 WHERE accepted AND asker = ? AND other = ?", (int(words[1]), int(words[2])))
 else:
-    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, or reinstalled VMID")
+    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, links, or linked VMID VMID")

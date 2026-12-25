@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Give each student who signs in to the panel their VM: the one they have, or a new one
 with the system they choose there. Erase and make again the VM of those who ask for it.
+Let two VMs through the firewall when both owners want it.
 
 Every 30 seconds, ask the panel who is waiting. What failed is tried again where it stopped,
 and a restart loses nothing.
@@ -65,6 +66,7 @@ MAX_SERVERS = 5  # for one person
 MAX_EXTRA = 20  # VMs that are not the first one of a person, for everybody: a stolen panel must not fill the nodes
 DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at once takes longer
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
+MAX_LINKS = 30  # pairs of VMs that may talk to each other: a stolen panel must not undo the isolation of all the students
 MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -118,7 +120,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "links", "linked VMID VMID"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -178,6 +180,8 @@ def open_database(path):
             state TEXT NOT NULL DEFAULT 'started'
         )"""
     )
+    # The pairs that the firewall lets through now, smaller number first.
+    database.execute("CREATE TABLE IF NOT EXISTS links (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))")
     return database
 
 
@@ -395,10 +399,56 @@ def reinstall(database, email, system, vmid, dry_run=False):
         # From here, a new try must not erase the new VM.
         with database:
             database.execute("UPDATE reinstalls SET state = 'done' WHERE id = ?", (number,))
+            database.execute("DELETE FROM links WHERE ? IN (a, b)", (vmid,))  # they are not in its new firewall
     panel("reinstalled", vmid)
     with database:
         database.execute("UPDATE reinstalls SET state = 'told' WHERE id = ?", (number,))
     log(f"{email}: VM {vmid} has a new system, {system}")
+
+
+def let_through(vmid, address, allowed):
+    """Let a VM open connections to the address of another one, or not any more. Can be done twice."""
+    guest = get_guests().get(vmid)
+    if guest is None and not allowed:
+        return
+    if guest is None or guest.get("pool") != POOL:
+        raise Refused(f"VM {vmid} is missing or not in the pool {POOL}")
+    rules = f"/nodes/{guest['node']}/qemu/{vmid}/firewall/rules"
+    same = [r for r in pve("GET", rules) if (r["type"], r["action"], r.get("dest")) == ("out", "ACCEPT", address)]
+    if allowed and not any(rule.get("enable") for rule in same):
+        # Proxmox puts a new rule first: before the group that keeps the students apart.
+        pve("POST", rules, type="out", action="ACCEPT", dest=address, enable=1, comment="link made in the panel")
+    if not allowed:
+        for rule in sorted(same, key=lambda rule: -rule["pos"]):
+            pve("DELETE", f"{rules}/{rule['pos']}")
+
+
+def link(database, a, b, allowed):
+    known = dict(database.execute("SELECT vmid, ipv6_address FROM assignments WHERE vmid IN (?, ?)", (a, b)))
+    if a == b or len(known) != 2:
+        raise Refused(f"VM {a} or VM {b} is not in infra.db: link them by hand")
+    if allowed and database.execute("SELECT COUNT(*) FROM links").fetchone()[0] >= MAX_LINKS:
+        raise Refused(f"already {MAX_LINKS} pairs of VMs, look at who asks for them")
+    let_through(a, known[b], allowed)
+    let_through(b, known[a], allowed)
+    with database:
+        database.execute("INSERT INTO links VALUES (?, ?)" if allowed else "DELETE FROM links WHERE a = ? AND b = ?", (a, b))
+    log(f"VM {a} and VM {b}: {'linked' if allowed else 'not linked any more'}")
+
+
+def links(database, lines, dry_run=False):
+    """What there is to do between the pairs the panel wants and those the firewall lets through: (name, work, its words)."""
+    wanted = {tuple(sorted((int(asker), int(other)))): (asker, other, told) for asker, other, told in map(str.split, lines)}
+    query = "SELECT a, b FROM links"
+    for pair in sorted(wanted.keys() ^ set(database.execute(query))):
+        if dry_run:
+            log(f"would {'link' if pair in wanted else 'separate'} the VMs {pair}")
+        else:
+            yield f"link {pair}", link, (database, *pair, pair in wanted)
+    for pair in sorted(wanted.keys() & set(database.execute(query))):  # with those just made
+        asker, other, told = wanted[pair]
+        if told == "0" and not dry_run:
+            yield f"link {pair}", panel, ("linked", asker, other)
 
 
 def main(dry_run=False):
@@ -406,7 +456,20 @@ def main(dry_run=False):
     if not database.execute("SELECT COUNT(*) FROM assignments").fetchone()[0]:
         # It would give the addresses of the VMs that exist to new students.
         sys.exit(f"{DATA}/infra.db knows no VM: copy the real one there first")
-    failures, refused = {}, set()  # email: (tries, time of the next one)
+    failures, refused = {}, set()  # email or link: (tries, time of the next one)
+
+    def attempt(name, work, *words):
+        tries, after = failures.get(name, (0, 0))
+        if time.monotonic() < after:
+            return
+        try:
+            work(*words)
+            failures.pop(name, None)
+        except (OSError, Refused, LookupError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+            minutes = min(2**tries, 60)
+            failures[name] = tries + 1, time.monotonic() + 60 * minutes
+            log(f"{name}: failed, next try in {minutes} min: {error}")
+
     while True:
         try:
             students = set(secret("students").lower().split())
@@ -423,19 +486,16 @@ def main(dry_run=False):
                 refused.add(email)
                 continue
             refused.discard(email)
-            tries, after = failures.get(email, (0, 0))
-            if time.monotonic() < after:
-                continue
-            try:
-                if vmid:
-                    reinstall(database, email, system, int(vmid[0]), dry_run)
-                else:
-                    serve(database, email, system, dry_run)
-                failures.pop(email, None)
-            except (OSError, Refused, LookupError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
-                minutes = min(2**tries, 60)
-                failures[email] = tries + 1, time.monotonic() + 60 * minutes
-                log(f"{email}: failed, next try in {minutes} min: {error}")
+            if vmid:
+                attempt(email, reinstall, database, email, system, int(vmid[0]), dry_run)
+            else:
+                attempt(email, serve, database, email, system, dry_run)
+        # After the reinstallations, which empty the firewall of a VM.
+        try:
+            for name, work, its_words in links(database, panel("links"), dry_run):
+                attempt(name, work, *its_words)
+        except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+            log(f"cannot tell which VMs to link: {error}")
         if dry_run:
             return
         time.sleep(INTERVAL)

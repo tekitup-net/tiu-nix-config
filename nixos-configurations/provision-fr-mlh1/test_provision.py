@@ -77,8 +77,8 @@ class Proxmox(BaseHTTPRequestHandler):
                 data = [{**rule, "pos": i} for i, rule in enumerate(vm["rules"])]
                 if self.command == "POST":  # like the real one: first, and off unless told otherwise
                     vm["rules"].insert(0, {**q, "enable": int(q.get("enable", 0))})
-            elif rest == "firewall/rules/0":
-                vm["rules"].pop(0)
+            elif rest.startswith("firewall/rules/"):
+                vm["rules"].pop(int(rest.split("/")[2]))
             else:
                 assert rest == "resize", rest
                 old, new = re.search(r"size=(\d+)([MG])", vm["config"]["virtio0"]), int(q["size"].removesuffix("G"))
@@ -104,6 +104,7 @@ class Test(unittest.TestCase):
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys, self.size, self.given = {}, [], [], False, [], [], []
+        self.linked = []
         self.db = p.open_database(":memory:")
         self.addCleanup(self.db.close)
         self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
@@ -133,6 +134,8 @@ class Test(unittest.TestCase):
             if self.panel_is_down:
                 raise OSError("the panel is down")
             self.reinstalled += words
+        elif order == "linked":
+            self.linked.append(words)
         else:
             self.assigned[words[1]] = words[0]
 
@@ -222,6 +225,66 @@ class Test(unittest.TestCase):
         self.assertEqual(config["cicustom"], p.VM["cicustom"])
         self.assertTrue(config["virtio0"].endswith("discard=on,iops_rd=2000,mbps_rd=100,size=64G"), config["virtio0"])
         self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
+
+    def do_links(self, *lines):
+        self.s.late = None
+        for _, work, words in p.links(self.db, lines):
+            work(*words)
+
+    def test_two_vms_talk_to_each_other_when_both_owners_want_it(self):
+        self.big_old_vm()
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        ada, bob = self.s.vms[1000], self.s.vms[1001]
+        ada["rules"] = [{"type": "group", "action": "client-isolation", "enable": 1}]
+        before = [dict(rule) for rule in bob["rules"]]
+        [bob_ipv6] = self.db.execute("SELECT ipv6_address FROM assignments WHERE vmid = 1001").fetchone()
+
+        def first(vm):
+            return tuple(vm["rules"][0].get(key) for key in ("type", "action", "dest", "enable"))
+
+        self.do_links("1001 1000 0")
+        self.assertEqual(self.linked, [("1001", "1000")])
+        self.assertEqual((first(ada), first(bob)), (("out", "ACCEPT", bob_ipv6, 1), ("out", "ACCEPT", "2a0c:b641:891:1::1000", 1)))
+        self.assertEqual((ada["rules"][1]["action"], bob["rules"][1:]), ("client-isolation", before))
+        # The panel is told until it knows, and nothing is done twice.
+        self.s.calls.clear()
+        self.do_links("1001 1000 0")
+        self.do_links("1001 1000 1")
+        self.assertEqual((self.linked, self.s.calls), ([("1001", "1000")] * 2, []))
+        # A reinstallation empties the firewall: the link is made again.
+        self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
+        self.assertEqual(len(self.s.vms[1000]["rules"]), len(p.RULES))
+        self.do_links("1001 1000 0")
+        self.assertEqual((first(self.s.vms[1000])[2], len(self.s.vms[1000]["rules"]), len(bob["rules"])), (bob_ipv6, len(p.RULES) + 1, len(p.RULES) + 1))
+        # Only this rule goes away, even if someone put another one before it.
+        bob["rules"].insert(0, {"type": "in", "action": "DROP", "enable": 1})
+        self.do_links()
+        self.assertEqual((bob["rules"][1:], len(self.s.vms[1000]["rules"])), (before, len(p.RULES)))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM links").fetchone(), (0,))
+
+    def test_a_link_that_fails_half_way_and_one_that_is_refused(self):
+        self.big_old_vm()
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        ada, bob = self.s.vms[1000], self.s.vms[1001]
+        ada["rules"] = []
+        self.s.broken = [("POST", f"/nodes/{p.NODES[1]}/qemu/1001/firewall/rules")]
+        with self.assertRaises(OSError):
+            self.do_links("1000 1001 0")
+        self.do_links("1000 1001 0")
+        self.assertEqual((len(ada["rules"]), len(bob["rules"])), (1, len(p.RULES) + 1))
+        self.s.calls.clear()
+        for pair in ("1000 1002 0", "1000 7 0"):  # not the VM of a student
+            with self.assertRaisesRegex(p.Refused, "by hand"):
+                self.do_links("1000 1001 1", pair)
+        self.add("eve@epitech.eu", "10.40.20.9", 1009)
+        with self.assertRaisesRegex(p.Refused, "missing"):
+            self.do_links("1000 1001 1", "1000 1009 0")
+        with mock.patch.object(p, "MAX_LINKS", 1), self.assertRaisesRegex(p.Refused, "already 1"):
+            self.do_links("1000 1001 1", "1001 1009 0")
+        # A VM that is gone from Proxmox does not keep the other one open.
+        del self.s.vms[1000]
+        self.do_links()
+        self.assertEqual(len(bob["rules"]), len(p.RULES))
 
     def test_the_name_says_microsoft_only_for_epitech(self):
         self.assertEqual(p.vm_name("Bob.New@Epitech.eu"), "Bob-New-Epitech-eu-Microsoft-SSO")
@@ -397,9 +460,18 @@ class Test(unittest.TestCase):
             raise OSError("broken")
 
         rounds = iter([["bob@epitech.eu debian-13", "stranger@epitech.eu -", "eve@epitech.eu ?", "eve@epitech.eu debian-13 1007"], OSError("panel is down"), ["bob@epitech.eu debian-13"]])
+        # The pair of infra.db stays open while the panel does not answer. Then nobody wants it any more.
+        wanted = iter([["1001 1000 1", "1003 1002 0"], OSError("panel is down"), ["1002 1003 0"]])
+        self.db.execute("INSERT INTO links VALUES (1000, 1001)")
+        linked = []
 
-        def panel(_):
-            answer = next(rounds)
+        def link(_, a, b, allowed):
+            linked.append((a, b, allowed))
+            if allowed:
+                raise p.Refused("broken")
+
+        def panel(order):
+            answer = next(rounds if order == "list" else wanted)
             if isinstance(answer, OSError):
                 raise answer
             return answer
@@ -407,12 +479,13 @@ class Test(unittest.TestCase):
         def reinstall(_, email, system, vmid, dry_run):
             served.append((email, system, vmid))
 
-        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, panel=panel, open_database=lambda _: self.db), mock.patch.object(
+        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, link=link, panel=panel, open_database=lambda _: self.db), mock.patch.object(
             p.time, "sleep", side_effect=[None, None, KeyboardInterrupt]
         ):
             with self.assertRaises(KeyboardInterrupt):
                 p.main()
         self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
+        self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])
 
     def test_an_empty_database_stops_the_service(self):
         with mock.patch.object(p, "DATA", self.enterContext(tempfile.TemporaryDirectory())):

@@ -14,6 +14,11 @@ A student can also ask the panel to reinstall their VM: it is erased and made ag
 addresses, network card, size and speed. At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the
 only thing that erases a VM.
 
+Two students can connect their VMs in the panel, under "Sharing": one types the number of the other VM, its owner
+accepts, and this service lets each VM open connections to the IPv6 address of the other. At most 30 pairs for
+everybody, see `MAX_LINKS`. All the other VMs stay isolated from them. A VM made by hand is not in `infra.db`: add the
+two rules by hand.
+
 A failure is tried again after 1, 2, 4... up to 60 minutes. A VM that is not finished has the tag
 `provisioning` and is not in the panel.
 

@@ -30,6 +30,7 @@ let
   database = pkgs.writeText "panel.sql" ''
     CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, vm_count INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER);
+    CREATE TABLE vm_links (asker INTEGER, other INTEGER, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
   '';
@@ -149,6 +150,21 @@ pkgs.testers.runNixOSTest {
     wait("SELECT vmid, user_id FROM vms ORDER BY vmid", "1000|1 1001|2 1002|2")
     assert cores(1002) == ["2", "4096"], cores(1002)
     assert "bob@epitech.eu 2: creating VM 1002 with ubuntu-26.04" in provision.succeed("journalctl -u provision -o cat")
+
+    # Two VMs may talk to each other once both owners said yes, still after a reinstallation, and until one says no.
+    def first_rule(vmid):
+        url = f"http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{vmid}/firewall/rules"
+        return outside.succeed(f"curl -sf -H 'Authorization: PVEAPIToken=t' {url} | grep -oE '\"dest\": \"[^\"]+' | head -1 || true").strip()
+    sql("INSERT INTO vm_links (asker, other, accepted) VALUES (1001, 1000, 1), (1002, 1000, 0)")
+    wait("SELECT asker, open FROM vm_links ORDER BY asker", "1001|1 1002|0")
+    assert first_rule(1001).endswith("2a0c:b641:891:1::a") and first_rule(1000) and not first_rule(1002), first_rule(1001)
+    sql("UPDATE vms SET reinstall = 'debian-13' WHERE vmid = 1001")
+    wait("SELECT open FROM vm_links WHERE asker = 1001", "0")
+    wait("SELECT open FROM vm_links WHERE asker = 1001", "1")
+    assert first_rule(1001).endswith("2a0c:b641:891:1::a")
+    sql("DELETE FROM vm_links")
+    provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1000 and VM 1001: not linked any more'", timeout=60)
+    assert not first_rule(1001) and not first_rule(1000)
 
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]
