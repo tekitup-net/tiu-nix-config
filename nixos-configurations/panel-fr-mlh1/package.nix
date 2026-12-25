@@ -12,8 +12,8 @@ buildNpmPackage rec {
   src = fetchFromGitHub {
     owner = "tekitup-net";
     repo = "pve-panel";
-    rev = "b035c3e5b3fcc8185a68470c420b6c0b242379bd";
-    hash = "sha256-JhHdxQV4AJ7Z2cPUbGS/wd0rT3tkW7W616oa6MvxFK4=";
+    rev = "f496db77a7e0282cf9aaaad8ef5c3c4589ca39e5";
+    hash = "sha256-8S7yMyqPU/b22fi4CqMwhrtRlzaTr6nuZGFapxUypr0=";
   };
   npmDepsHash = "sha256-Tv5Nc3jME4QK+XZQMLAQ3TOz3hS+lEF+cxWSValZVC4=";
 

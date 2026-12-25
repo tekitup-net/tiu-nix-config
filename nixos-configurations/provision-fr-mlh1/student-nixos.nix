@@ -28,16 +28,17 @@
       # NixOS makes the keys of the SSH server itself.
       ssh_deletekeys = false;
       ssh_genkeytypes = [ ];
-      cloud_init_modules = [ "bootcmd" "update_hostname" "users-groups" ];
-      cloud_config_modules = [ "runcmd" "ssh" ];
-      cloud_final_modules = [ "scripts-user" ];
+      cloud_init_modules = [ "update_hostname" "users-groups" ];
+      cloud_config_modules = [ "ssh" ];
+      cloud_final_modules = [ ];
     };
   };
   networking.hostName = "";
   networking.useDHCP = false;
   services.resolved.enable = true;
-  # The panel reads the addresses and shows the server as ready through this.
+  # The panel reads the addresses through this, and shows the server as ready when it answers: after cloud-init.
   services.qemuGuest.enable = true;
+  systemd.services.qemu-guest-agent.after = [ "cloud-final.service" ];
 
   users.users.student = {
     isNormalUser = true;
