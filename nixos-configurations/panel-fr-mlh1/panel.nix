@@ -116,6 +116,10 @@ in
     virtualHosts.${url} = {
       enableACME = true;
       forceSSL = true;
+      # A browser that came once never tries plain HTTP again.
+      extraConfig = ''
+        add_header Strict-Transport-Security "max-age=31536000" always;
+      '';
       locations."/" = {
         proxyPass = "http://127.0.0.1:3000";
         proxyWebsockets = true;

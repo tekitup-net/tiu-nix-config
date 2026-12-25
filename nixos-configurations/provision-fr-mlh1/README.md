@@ -57,7 +57,7 @@ The list of the students is encrypted, one address per line. Commit and push aft
   other one. An admin can still change it in Proxmox, and start it to look at it.
 - **Give it back:** first "Lift suspension" in the panel, then in Proxmox remove the tag and set Protection to No. In this
   order: while it is suspended in the panel, this service seizes it again. The panel alone cannot give a VM back, so that
-  someone who steals it cannot either. No more than 5 VMs are suspended in the panel at once (`MAX_SEIZED`).
+  someone who steals it cannot either. This service refuses to seize a VM when 5 have the tag already (`MAX_SEIZED`), the ones seized by hand included.
 - **Block a student and keep the VM:** remove them from the list, set the customer to "Not assigned", stop the VM.
 
 Do not use "Delete server" in the admin pages: the panel has no right to delete, so it stops the VM and then fails.

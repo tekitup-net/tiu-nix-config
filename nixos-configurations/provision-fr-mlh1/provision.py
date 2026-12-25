@@ -71,7 +71,7 @@ DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at onc
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 # Pairs of VMs of two different people that may talk to each other: a stolen panel must not undo the isolation of all the students.
 MAX_LINKS = 30
-MAX_SEIZED = 5  # VMs suspended in the panel at once: a stolen panel must not stop the VMs of all the students
+MAX_SEIZED = 5  # VMs with the tag seizure at once, however they got it: a stolen panel must not stop the VMs of all the students
 MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -361,17 +361,13 @@ def get_guests():
     return {guest["vmid"]: guest for guest in pve("GET", "/cluster/resources", type="vm")}
 
 
-def seizures(lines):
-    """The VMs that an admin suspended in the panel."""
-    wanted = [int(line) for line in lines]
-    if len(wanted) > MAX_SEIZED:
-        raise ValueError(f"{len(wanted)} VMs, more than {MAX_SEIZED}: look at who asks")
-    return wanted
+JUST_SEIZED = {}  # VM: when, for a minute. The list of Proxmox shows a new tag 10 seconds late.
 
 
 def seize(vmid, dry_run=False):
     """Stop a VM that an admin suspended in the panel, and keep it as it is. Once: an admin may start it to look at it."""
-    guest = get_guests().get(vmid)
+    guests = get_guests()
+    guest = guests.get(vmid)
     if not guest or guest.get("pool") != POOL or guest.get("type", "qemu") != "qemu":
         raise Refused(f"VM {vmid} is not a VM of the pool {POOL}: seize it by hand")
     path = f"/nodes/{guest['node']}/qemu/{vmid}"
@@ -380,8 +376,12 @@ def seize(vmid, dry_run=False):
     tags = tags_of(pve("GET", f"{path}/config"))  # the list is late
     if SEIZED in tags:
         return
+    recent = {number for number, when in JUST_SEIZED.items() if time.monotonic() - when < 60}
+    if len(recent | {number for number, other in guests.items() if SEIZED in tags_of(other)}) >= MAX_SEIZED:
+        raise Refused(f"already {MAX_SEIZED} VMs have the tag {SEIZED}, look at who asks for it")
     if dry_run:
         return log(f"would seize VM {vmid}")
+    JUST_SEIZED[vmid] = time.monotonic()
     pve("POST", f"{path}/status/stop")
     pve("PUT", f"{path}/config", tags=";".join([*tags, SEIZED]), onboot=0, protection=1)
     log(f"VM {vmid}: seized")
@@ -447,14 +447,17 @@ def theirs(database, email, vmid):
     return who, row, guest
 
 
-def check_erased(database):
-    query = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 day')"
-    if database.execute(query).fetchone()[0] >= MAX_ERASED:
+def check_erased(database, but=0):
+    query = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 day') AND id != ?"
+    if database.execute(query, (but,)).fetchone()[0] >= MAX_ERASED:
         raise Refused(f"already {MAX_ERASED} VMs erased in a day, look at who asks for it")
 
 
 def erase(guest):
     path = f"/nodes/{guest['node']}/qemu/{guest['vmid']}"
+    # Read now: the list of Proxmox is late, and the panel may have taken a minute to answer since the last check.
+    if SEIZED in tags_of(pve("GET", f"{path}/config")):
+        raise Refused(f"VM {guest['vmid']} has the tag {SEIZED}: it is not changed")
     if guest["status"] != "stopped":
         pve("POST", f"{path}/status/stop")
     pve("DELETE", path)
@@ -536,6 +539,10 @@ def reinstall(database, email, system, vmid, dry_run=False):
         if guest:
             mark(guest, who, kept["tags"])
         if guest and UNFINISHED not in tags_of(guest):
+            # Again, and counted today: a reinstallation that waited for the panel must not be saved up for another day.
+            check_erased(database, number)
+            with database:
+                database.execute("UPDATE reinstalls SET started_at = datetime('now') WHERE id = ?", (number,))
             log(f"{email}: erasing VM {vmid}")
             erase(guest)
             guest = None
@@ -543,7 +550,11 @@ def reinstall(database, email, system, vmid, dry_run=False):
         # From here, a new try must not erase the new VM.
         with database:
             database.execute("UPDATE reinstalls SET state = 'done' WHERE id = ?", (number,))
-            database.execute("DELETE FROM links WHERE ? IN (a, b)", (vmid,))  # they are not in its new firewall
+    # Its links are not in its new firewall: the other VMs close their side, and the panel asks again for those it wants.
+    for a, b in database.execute("SELECT a, b FROM links WHERE ? IN (a, b)", (vmid,)).fetchall():
+        let_through(a + b - vmid, addresses[1], False)
+        with database:
+            database.execute("DELETE FROM links WHERE a = ? AND b = ?", (a, b))
     panel("reinstalled", vmid)
     with database:
         database.execute("UPDATE reinstalls SET state = 'told' WHERE id = ?", (number,))
@@ -580,7 +591,12 @@ def link(database, a, b, allowed):
     if allowed and owner[a] != owner[b] and len(between) >= MAX_LINKS:
         raise Refused(f"already {MAX_LINKS} pairs of VMs, look at who asks for them")
     let_through(a, known[b], allowed)
-    let_through(b, known[a], allowed)
+    try:
+        let_through(b, known[a], allowed)
+    except Exception:
+        if allowed:  # no rule stays without its row, which is what the limit counts
+            let_through(a, known[b], False)
+        raise
     with database:
         database.execute("INSERT INTO links VALUES (?, ?)" if allowed else "DELETE FROM links WHERE a = ? AND b = ?", (a, b))
     log(f"VM {a} and VM {b}: {'linked' if allowed else 'not linked any more'}")
@@ -616,12 +632,12 @@ def main(dry_run=False):
         try:
             work(*words)
             failures.pop(name, None)
-        except (OSError, Refused, LookupError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+        except Exception as error:  # the next one must be served, whatever this one did
             minutes = min(2**tries, 60)
             failures[name] = tries + 1, time.monotonic() + 60 * minutes
             log(f"{name}: failed, next try in {minutes} min: {error}")
 
-    while True:
+    def serve_everybody(state):
         try:
             students = set(secret("students").lower().split())
             waiting = [line.lower().split() for line in panel("list")]
@@ -631,8 +647,8 @@ def main(dry_run=False):
             waiting, changes, students = [], [], set()
         # First: a VM that an admin suspends is stopped before anything else is done.
         try:
-            for vmid in seizures(panel("suspended")):
-                attempt(f"seizure of VM {vmid}", seize, vmid, dry_run)
+            for vmid in panel("suspended"):
+                attempt(f"seizure of VM {vmid}", seize, int(vmid), dry_run)
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell which VMs to suspend: {error}")
         for email, system, *vmid in waiting:
@@ -664,12 +680,18 @@ def main(dry_run=False):
         except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
             log(f"cannot tell which VMs to link: {error}")
         if dry_run:
-            return
+            return None
+        # Until someone asks for something, or 25 s for what is tried again.
+        return panel("wait", *state)
+
+    while True:
         try:
-            # Until someone asks for something, or 25 s for what is tried again.
-            state = panel("wait", *state)
-        except (OSError, subprocess.TimeoutExpired):
+            state = serve_everybody(state)
+        except Exception as error:  # a stolen panel can answer anything: the service must go on, and seize what an admin suspends
+            log(f"this round stopped: {error!r}")
             time.sleep(INTERVAL)
+        if dry_run:
+            return
 
 
 if __name__ == "__main__":

@@ -116,6 +116,7 @@ class Test(unittest.TestCase):
             mock.patch.object(p, "PVE_URL", f"http://127.0.0.1:{s.server_port}"),
             mock.patch.object(p, "panel", self.panel),
             mock.patch.object(p, "log", lambda *_: None),
+            mock.patch.object(p, "JUST_SEIZED", {}),
             mock.patch.object(p, "secret", {"pve_token": "t\n", "students": "Bob@epitech.eu\neve@epitech.eu\n"}.get),
         ):
             patch.start()
@@ -263,7 +264,7 @@ class Test(unittest.TestCase):
         self.assertEqual((self.linked, self.s.calls), ([("1001", "1000")] * 2, []))
         # A reinstallation empties the firewall: the link is made again.
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
-        self.assertEqual(len(self.s.vms[1000]["rules"]), len(p.RULES))
+        self.assertEqual((len(self.s.vms[1000]["rules"]), len(bob["rules"])), (len(p.RULES), len(p.RULES)), "Bob's side is closed too")
         self.do_links("1001 1000 0")
         self.assertEqual((first(self.s.vms[1000])[2], len(self.s.vms[1000]["rules"]), len(bob["rules"])), (bob_ipv6, len(p.RULES) + 1, len(p.RULES) + 1))
         # Only this rule goes away, even if someone put another one before it.
@@ -289,6 +290,7 @@ class Test(unittest.TestCase):
         self.add("eve@epitech.eu", "10.40.20.9", 1009)
         with self.assertRaisesRegex(p.Refused, "missing"):
             self.do_links("1000 1001 1", "1000 1009 0")
+        self.assertEqual(len(ada["rules"]), 1, "no rule stays without its row")
         with mock.patch.object(p, "MAX_LINKS", 1), self.assertRaisesRegex(p.Refused, "already 1"):
             self.do_links("1000 1001 1", "1001 1009 0")
         # Two VMs of the same person do not count.
@@ -339,6 +341,10 @@ class Test(unittest.TestCase):
                 self.s.late = None
                 work[0](1000, *work[1:]) if work[0] is p.let_through else work[0](self.db, *work[1:])
         p.let_through(1000, "2a0c::1", False)
+        # The tag is read again just before a VM is erased: the list may not show it yet.
+        self.s.vms[1002]["tags"] = "seizure"
+        with self.assertRaisesRegex(p.Refused, "has the tag seizure"):
+            p.erase({"vmid": 1002, "node": p.NODES[2], "status": "running"})
         self.assertEqual(self.s.calls, [])
 
     def test_an_admin_suspends_a_vm_in_the_panel(self):
@@ -360,9 +366,17 @@ class Test(unittest.TestCase):
         for vmid in (1002, 7):
             with self.assertRaisesRegex(p.Refused, "by hand"):
                 p.seize(vmid)
-        self.assertEqual(p.seizures(["1000", "1002"]), [1000, 1002])
-        with self.assertRaisesRegex(ValueError, "more than"):
-            p.seizures(map(str, range(p.MAX_SEIZED + 1)))
+        # Never more than MAX_SEIZED at once, however the panel asks, and while the list of Proxmox is late.
+        more = range(2000, 2000 + p.MAX_SEIZED)
+        self.s.vms.update({vmid: {**ada, "vmid": vmid, "tags": ""} for vmid in more})
+        self.s.late, done = None, []
+        for vmid in more:
+            try:
+                p.seize(vmid)
+                done.append(vmid)
+            except p.Refused as error:
+                self.assertIn("already", str(error))
+        self.assertEqual(done, [*more][:-1], "with the VM of Ada")
 
     def test_the_size_that_an_admin_chose(self):
         self.size = ["4 6144 120"]
@@ -542,6 +556,36 @@ class Test(unittest.TestCase):
             self.later(p.delete, "ada.old@epitech.eu", 1000)
         self.assertEqual((self.s.calls, self.reinstalled, self.told), ([], [], []))
 
+    def test_a_reinstallation_that_waited_counts_on_the_day_it_erases(self):
+        ada = "ada.old@epitech.eu"
+        self.big_old_vm()
+        with mock.patch.object(p, "ssh_keys", side_effect=OSError("the panel does not answer")), self.assertRaises(OSError):
+            self.later(p.reinstall, ada, "debian-13", 1000)
+        # Days later, when 20 other VMs were erased in the day, it still waits.
+        self.db.execute("UPDATE reinstalls SET started_at = datetime('now', '-3 days')")
+        self.db.executemany("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, '', 'told')", [(1,)] * p.MAX_ERASED)
+        with self.assertRaisesRegex(p.Refused, "in a day"):
+            self.later(p.reinstall, ada, "debian-13", 1000)
+        self.assertEqual(self.s.calls, [])
+        self.db.execute("DELETE FROM reinstalls WHERE vmid = 1")
+        self.later(p.reinstall, ada, "debian-13", 1000)
+        recent = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 minute')"
+        self.assertEqual((self.reinstalled, self.db.execute(recent).fetchone()), ([1000], (1,)))
+
+    def test_nothing_the_panel_answers_stops_the_service(self):
+        rounds = iter([["one-word"], KeyboardInterrupt()])
+
+        def panel(order, *words):
+            answer = next(rounds) if order == "list" else []
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        with mock.patch.multiple(p, panel=panel, open_database=lambda _: self.db), mock.patch.object(p.time, "sleep") as sleep:
+            with self.assertRaises(KeyboardInterrupt):
+                p.main()
+        self.assertEqual(sleep.call_count, 1)
+
     def test_a_task_that_fails_is_a_failure(self):
         self.s.exitstatus = "no space left"
         with self.assertRaisesRegex(OSError, "no space left"):
@@ -598,8 +642,8 @@ class Test(unittest.TestCase):
                 raise p.Refused("broken")
 
         waits, states = iter([["a"], OSError("panel is down"), KeyboardInterrupt()]), []
-        # One VM to suspend, then the panel is down, then too many to be an admin.
-        suspended, seized = iter([["1004"], OSError("panel is down"), [str(vmid) for vmid in range(p.MAX_SEIZED + 1)]]), []
+        # One VM to suspend, then the panel is down, then something that is not a VM.
+        suspended, seized = iter([["1004"], OSError("panel is down"), ["x"]]), []
 
         def panel(order, *words):
             answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
