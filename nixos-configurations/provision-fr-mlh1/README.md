@@ -7,6 +7,8 @@ public SSH keys if they want, and creates their VM with it.
 - `provision.py`: the whole service. What a VM is made of is at the top.
 - `student-vendor.yaml`: what cloud-init does in each new VM. Copy it to the snippets of `proxmox-storage`.
 - `update-images.sh`: downloads the systems. Run it on a node of Proxmox, for example each month.
+- `nixos-image.nix`: builds the NixOS image, which nobody publishes. `student-nixos.nix` is the
+  `configuration.nix` that the student finds in it. See *The NixOS image* below.
 - `/var/lib/provision/infra.db`: who has which VM number and addresses. **The only copy: Proxmox must back
   up this VM.** Without it the service does not start, because it would give the same addresses again.
 
@@ -88,3 +90,17 @@ is accepted before these rules, so the gateway stays reachable:
 
 The same name goes in `update-images.sh`, in `SYSTEMS` of `provision.py`, and in `SYSTEMS` of our fork of the
 panel, <https://github.com/tekitup-net/pve-panel>. Start it once before offering it.
+
+## The NixOS image
+
+NixOS publishes no image that reads cloud-init, so we build ours, on a computer with Nix and KVM:
+
+    nix-build nixos-image.nix
+    scp result/nixos.qcow2 root@NODE:/mnt/pve/proxmox-storage/import/nixos-26.11.qcow2
+
+It does not read `write_files` and `packages` of `student-vendor.yaml`, which NixOS cannot follow: the user
+`student`, the session on the console, the guest agent and the text shown at sign-in are in `student-nixos.nix`.
+Keep that text the same as in `student-vendor.yaml`.
+
+To try an image before it replaces the one in use, start it with QEMU and a disk named `cidata` that holds
+`user-data`, `meta-data`, `network-config` and `vendor-data`, as Proxmox makes them.

@@ -108,7 +108,8 @@ pkgs.testers.runNixOSTest {
     provision.succeed("cp -r ${source} /tmp/source && cd /tmp/source && ${python} -m unittest 2>&1")
 
     def sql(query):
-        return outside.succeed(f'sqlite3 /var/lib/pve-panel/panel.db "{query}"').split()
+        # provision holds the database for a moment at each round: wait for it.
+        return outside.succeed(f'sqlite3 -cmd ".timeout 5000" /var/lib/pve-panel/panel.db "{query}"').split()
     def wait(query, answer):
         outside.wait_until_succeeds(f'[ "$(sqlite3 /var/lib/pve-panel/panel.db "{query}" | xargs)" = "{answer}" ]', timeout=60)
 

@@ -22,3 +22,4 @@ get ubuntu-26.04 https://cloud-images.ubuntu.com/releases/26.04/release ubuntu-2
 get debian-13 https://cloud.debian.org/images/cloud/trixie/latest debian-13-genericcloud-amd64.qcow2 SHA512SUMS sha512sum
 # x86_64_v2: also for the processors without AVX2.
 get almalinux-10 https://repo.almalinux.org/almalinux/10/cloud/x86_64_v2/images AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2 CHECKSUM sha256sum
+# NixOS gives no image for cloud-init: nixos-26.11.qcow2 is ours, built by nixos-image.nix. See README.md.

@@ -37,7 +37,8 @@ TLS.verify_flags &= ~ssl.VERIFY_X509_STRICT
 NODES = ["HV-MUL-TIU-ISLAND", "HV-MUL-TIU-MOUNTAIN", "HV-MUL-TIU-SEA"]
 STORAGE = "proxmox-storage"
 POOL = "customers"
-SYSTEMS = {"ubuntu-26.04", "debian-13", "almalinux-10"}  # the panel has the same list, see update-images.sh
+# The panel has the same list. See README.md to add one.
+SYSTEMS = {"ubuntu-26.04", "debian-13", "almalinux-10", "nixos-26.11"}
 UNFINISHED = "provisioning"  # tag of a VM that is not ready yet
 SEIZED = "seizure"  # a tag that an admin puts: the VM is evidence. The panel shows it as suspended
 IPV4 = ipaddress.ip_network("10.40.20.0/24")
