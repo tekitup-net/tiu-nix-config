@@ -13,7 +13,7 @@ public SSH keys if they want, and creates their VM with it.
 A student can also ask the panel to reinstall their VM: it is erased and made again, with the same number,
 addresses, network card, size and speed.
 
-Each person has a quota for all their VMs together: 2 VMs, 4 cores, 8 GB of memory and 80 GB of disk. Within it, they
+Each person has a quota for all their VMs together: 4 cores, 8 GB of memory and 80 GB of disk. Within it, they
 create a VM with the size they want, change its size, and delete it. The number and the addresses of a deleted VM stay
 theirs, for their next one: an old address always leads to the same person. The panel checks the quota. This service
 only checks the maximums at the top of `provision.py`, which hold even if the panel is stolen:
