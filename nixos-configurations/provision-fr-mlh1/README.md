@@ -11,8 +11,17 @@ public SSH keys if they want, and creates their VM with it.
   up this VM.** Without it the service does not start, because it would give the same addresses again.
 
 A student can also ask the panel to reinstall their VM: it is erased and made again, with the same number,
-addresses, network card, size and speed. At most 10 a day for everybody, see `MAX_REINSTALLS`. This is the
-only thing that erases a VM.
+addresses, network card, size and speed.
+
+Each person has a quota for all their VMs together: 2 VMs, 4 cores, 8 GB of memory and 80 GB of disk. Within it, they
+create a VM with the size they want, change its size, and delete it. The number and the addresses of a deleted VM stay
+theirs, for their next one: an old address always leads to the same person. The panel checks the quota. This service
+only checks the maximums at the top of `provision.py`, which hold even if the panel is stolen:
+
+- at most 20 VMs erased a day, reinstalled or deleted, for everybody (`MAX_ERASED`);
+- above 380 GB of memory used on the three nodes, only first VMs are made (`MAX_MEMORY`): two nodes must be able to
+  run everything while the third one is updated. The student then reads that there is no room, and asks for less;
+- the size of a VM, the VMs of a person, and all the second VMs (`MAX_SIZE`, `MAX_SERVERS`, `MAX_EXTRA`).
 
 Two students can connect their VMs in the panel, under "Sharing": one types the number of the other VM, its owner
 accepts, and this service lets each VM open connections to the IPv6 address of the other. At most 30 pairs for
@@ -31,18 +40,16 @@ The list of the students is encrypted, one address per line. Commit and push aft
 
     sops secrets/provision-fr-mlh1/provision.yaml
 
-- **Give another size:** in the admin pages of the panel, "Limits" of the person, "Size of their next server", before
-  they choose a system. `MAX_SIZE` is the maximum. For a VM that exists, change "Hardware" in Proxmox, then stop and
-  start it. A reinstall keeps the size, and the speed of the disk and of the network.
-- **Give several VMs to a person:** "Number of servers", in the same window. They choose the system of each one. The
-  second one is "address 2" in infra.db and its name ends with `-2`. `MAX_SERVERS` and `MAX_EXTRA` are the maximums.
+- **Give more to a person:** in the admin pages of the panel, "Limits" of the person, "Quota". They choose the rest. The
+  second VM is "address 2" in infra.db and its name ends with `-2`. The speed of the disk and of the network of a VM is
+  changed in Proxmox, and a reinstall keeps it.
 - **Make a VM again:** delete it in Proxmox, then in the admin pages of the panel (it shows "deleted in
-  Proxmox") set its customer to "Not assigned". The student gets a new one, with the same number and addresses,
-  the size of the panel or the default one, and the system they chose before, or the choice if they never had it.
+  Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the
+  same number and addresses. A student can do the same with "Delete server".
 - **Delete it for good:** first remove the student from the list, then do the same.
 - **Block a student and keep the VM:** remove them from the list, set the customer to "Not assigned", stop the VM.
 
-Do not use "Delete server" in the panel: it has no right to delete, so it stops the VM and then fails.
+Do not use "Delete server" in the admin pages: the panel has no right to delete, so it stops the VM and then fails.
 
 ## Rights in Proxmox
 

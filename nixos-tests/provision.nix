@@ -21,16 +21,16 @@ let
     s = Server(("", 8006), test_provision.Proxmox)
     s.calls, s.broken, s.exitstatus = [], [], "OK"
     s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
-    s.nodes = [{"node": n, "status": "online", "mem": 0, "maxmem": 64 * 2**30} for n in p.NODES]
+    s.nodes = [{"node": n, "status": "online", "mem": 2**30, "maxmem": 64 * 2**30} for n in p.NODES]
     s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": p.vm_name("ada@epitech.eu"), "status": "running", "pool": p.POOL,
                     "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "virtio0": "x,size=64G", "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
     s.serve_forever()
   '';
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
-    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, vm_count INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
-    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER);
-    CREATE TABLE vm_links (asker INTEGER, other INTEGER, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
+    CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, max_servers INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
+    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER, resize TEXT, remove INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE vm_links (asker INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, other INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
   '';
@@ -87,8 +87,10 @@ pkgs.testers.runNixOSTest {
           programs.ssh.knownHosts.panel-fr-mlh1.publicKey = lib.mkForce (
             builtins.readFile "${keys}/host.pub"
           );
-          systemd.services.provision.environment.PVE_URL =
-            "http://${nodes.outside.networking.primaryIPAddress}:8006";
+          systemd.services.provision.environment = {
+            PVE_URL = "http://${nodes.outside.networking.primaryIPAddress}:8006";
+            INTERVAL = "4";
+          };
           sops.secrets = {
             pve_token.path = pkgs.writeText "pve_token" "t";
             ssh_key.path = "${keys}/panel";
@@ -136,14 +138,14 @@ pkgs.testers.runNixOSTest {
     assert "stranger@epitech.eu: not in the list of students" in journal and "failed" not in journal, journal
     assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal
 
-    # Bob has the size that an admin chose, Ada keeps hers.
+    # Bob's VM has the size chosen in the panel, Ada's keeps its own.
     def cores(vmid):
         url = f"http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{vmid}/config"
         return outside.succeed(f"curl -sf -H 'Authorization: PVEAPIToken=t' {url} | grep -oE '\"(cores|memory)\": \"[0-9]+' | tr -dc '0-9\n'").split()
     assert cores(1001) == ["4", "8192"] and cores(1000)[0] == "8", cores(1000) + cores(1001)
 
     # One more for Bob: nothing is made before he chooses again.
-    sql("UPDATE users SET vm_count = 2, os = NULL, vm_size = NULL WHERE id = 2")
+    sql("UPDATE users SET max_servers = 2, vm_size = NULL WHERE id = 2")
     wait("SELECT id FROM users WHERE os = '''", "2")
     assert sql("SELECT COUNT(*) FROM vms") == ["2"]
     sql("UPDATE users SET os = 'ubuntu-26.04' WHERE id = 2")
@@ -159,12 +161,30 @@ pkgs.testers.runNixOSTest {
     wait("SELECT asker, open FROM vm_links ORDER BY asker", "1001|1 1002|0")
     assert first_rule(1001).endswith("2a0c:b641:891:1::a") and first_rule(1000) and not first_rule(1002), first_rule(1001)
     sql("UPDATE vms SET reinstall = 'debian-13' WHERE vmid = 1001")
-    wait("SELECT open FROM vm_links WHERE asker = 1001", "0")
-    wait("SELECT open FROM vm_links WHERE asker = 1001", "1")
+    wait("SELECT reinstall IS NULL, open FROM vms JOIN vm_links ON asker = vmid WHERE asker = 1001", "1|1")
     assert first_rule(1001).endswith("2a0c:b641:891:1::a")
     sql("DELETE FROM vm_links")
     provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1000 and VM 1001: not linked any more'", timeout=60)
     assert not first_rule(1001) and not first_rule(1000)
+
+    # Bob's first VM gets bigger, and the second one is deleted with its link. Its number stays Bob's.
+    sql("INSERT INTO vm_links (asker, other, accepted) VALUES (1002, 1001, 1); UPDATE vms SET resize = '3 6144 70' WHERE vmid = 1001")
+    wait("SELECT open FROM vm_links", "1")
+    wait("SELECT COUNT(*) FROM vms WHERE resize IS NOT NULL", "0")
+    assert cores(1001) == ["3", "6144"], cores(1001)
+    sql("UPDATE users SET max_servers = 1 WHERE id = 2; UPDATE vms SET remove = 1 WHERE vmid = 1002")
+    outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT COUNT(*) FROM vms")" = 2 ]', timeout=100)
+    assert sql("SELECT COUNT(*) FROM vm_links") == ["0"] and sql("SELECT vmid FROM audit_log WHERE action = 'server_deleted'") == ["1002"]
+    outside.fail("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1002/config")
+    provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1001 and VM 1002: not linked any more'", timeout=60)
+    assert not first_rule(1001)
+    sql("UPDATE users SET max_servers = 2, vm_size = '16 65536 32' WHERE id = 2")
+    wait("SELECT id FROM users WHERE os = '''", "2")
+    sql("UPDATE users SET os = 'debian-13' WHERE id = 2") # no node has so much memory
+    wait("SELECT id FROM users WHERE os = 'full'", "2")
+    sql("UPDATE users SET os = 'debian-13', vm_size = '1 2048 32' WHERE id = 2")
+    wait("SELECT vmid, user_id FROM vms ORDER BY vmid", "1000|1 1001|2 1002|2")
+    assert cores(1002) == ["1", "2048"], cores(1002)
 
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]

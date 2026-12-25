@@ -61,8 +61,10 @@ class Proxmox(BaseHTTPRequestHandler):
                 data = f"UPID:{node}:destroy:"
             elif rest == "config" and self.command == "GET":
                 data = vm["config"]
-            elif rest == "config":
+            elif rest == "config" and "tags" in q | dict.fromkeys(q.get("delete", "").split(",")):
                 vm["tags"] = q.get("tags", "")
+            elif rest == "config":
+                vm["config"].update(q)
             elif rest == "firewall/options":
                 vm["options"] = q
             elif rest == "firewall/ipset":
@@ -104,7 +106,7 @@ class Test(unittest.TestCase):
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         self.assigned, self.offered, self.reinstalled, self.panel_is_down, self.keys, self.size, self.given = {}, [], [], False, [], [], []
-        self.linked = []
+        self.linked, self.told = [], []
         self.db = p.open_database(":memory:")
         self.addCleanup(self.db.close)
         self.add("Ada.Old@epitech.eu", "10.40.20.1", 1000)
@@ -136,6 +138,8 @@ class Test(unittest.TestCase):
             self.reinstalled += words
         elif order == "linked":
             self.linked.append(words)
+        elif order in ("full", "resized", "deleted"):
+            self.told.append((order, *words))
         else:
             self.assigned[words[1]] = words[0]
 
@@ -345,15 +349,13 @@ class Test(unittest.TestCase):
         self.given = ["1000", *(str(3000 + number) for number in range(2, p.MAX_SERVERS + 1))]
         for number in range(2, p.MAX_SERVERS + 1):
             self.add(f"{ada} {number}", f"10.40.20.{number}", 3000 + number)
-        with self.assertRaisesRegex(p.Refused, "too many"):
-            self.later(p.serve, ada, "debian-13")
+        self.later(p.serve, ada, "debian-13")
         for i in range(p.MAX_EXTRA - p.MAX_SERVERS + 1):
             self.add(f"s{i}@epitech.eu 2", f"10.40.20.{100 + i}", 4000 + i)
         self.add("bob.new@epitech.eu", "10.40.20.90", 5000)
         self.given = ["5000"]
-        with self.assertRaisesRegex(p.Refused, "already 20"):
-            self.later(p.serve, "bob.new@epitech.eu", "debian-13")
-        self.assertEqual(self.s.calls, [])
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual((self.told, self.s.calls), ([("full", ada), ("full", "bob.new@epitech.eu")], []))
         long = "a" * 80 + "@epitech.eu"
         self.assertEqual((len(p.vm_name(long)), p.vm_name(f"{long} 2")[-3:], len(p.vm_name(f"{long} 2"))), (63, "a-2", 63))
 
@@ -364,9 +366,62 @@ class Test(unittest.TestCase):
             with self.assertRaises(p.Refused):
                 self.later(p.serve, "bob.new@epitech.eu", "debian-13")
         self.size = ["16 65536 500"]  # allowed, but no node has so much
-        with self.assertRaisesRegex(OSError, "free memory"):
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.assertEqual((self.told, self.s.calls, p.find(self.db, "bob.new@epitech.eu")), ([("full", "bob.new@epitech.eu")], [], None))
+
+    def test_the_last_memory_is_for_first_vms(self):
+        ada = "ada.old@epitech.eu"
+        self.given = ["1000"]
+        with mock.patch.object(p, "MAX_MEMORY", 19):  # 16 GB are used
+            self.later(p.serve, ada, "debian-13")
+            self.assertEqual((self.told, self.s.calls), ([("full", ada)], []))
             self.later(p.serve, "bob.new@epitech.eu", "debian-13")
-        self.assertEqual((self.s.calls, p.find(self.db, "bob.new@epitech.eu")), ([], None))
+            self.assertEqual(self.assigned, {"bob.new@epitech.eu": 1001})
+            self.size = ["1 2048 32"]
+            self.later(p.serve, ada, "debian-13")
+            self.assertEqual(self.assigned[ada], 1003)
+
+    def test_a_new_size(self):
+        ada, path = "ada.old@epitech.eu", f"/nodes/{p.NODES[2]}/qemu/1000"
+        self.big_old_vm()
+        self.s.nodes[2]["mem"] = 5 * 2**30
+        for size in (["17", "4096", "64"], ["2", "4096"], ["2", "4096", "501"], ["0", "4096", "64"]):
+            with self.assertRaises(p.Refused):
+                self.later(p.resize, ada, 1000, *size)
+        with self.assertRaises(p.Refused):
+            self.later(p.resize, "bob.new@epitech.eu", 1000, "2", "4096", "64")
+        self.later(p.resize, ada, 1000, "8", str(16384 + 6144), "64")  # its node has 5 GB left
+        with mock.patch.object(p, "MAX_MEMORY", 12):
+            self.later(p.resize, ada, 1000, "8", str(16384 + 2048), "64")
+        self.assertEqual((self.told, self.s.calls), ([("full", 1000)] * 2, []))
+        self.s.broken = [("PUT", f"{path}/config")]
+        with self.assertRaises(OSError):
+            self.later(p.resize, ada, 1000, "4", "18432", "130")
+        self.later(p.resize, ada, 1000, "4", "18432", "130")
+        config = self.s.vms[1000]["config"]
+        self.assertEqual((config["cores"], config["sockets"], config["memory"], self.told[2:]), ("4", "1", "18432", [("resized", 1000)]))
+        self.assertTrue(config["virtio0"].endswith("size=130G"))
+        self.assertEqual((self.s.vms[1000]["status"], self.s.vms[1000]["tags"]), ("running", "overclock"))
+        # Less memory needs no room, and a disk never gets smaller.
+        with mock.patch.object(p, "MAX_MEMORY", 0):
+            self.later(p.resize, ada, 1000, "1", "2048", "32")
+        self.assertEqual((config["memory"], config["virtio0"][-9:]), ("2048", "size=130G"))
+
+    def test_a_deleted_vm_leaves_its_number_and_addresses_to_its_owner(self):
+        ada = "ada.old@epitech.eu"
+        self.big_old_vm()
+        before = p.find(self.db, ada)
+        self.later(p.delete, ada, 1000)
+        self.assertNotIn(1000, self.s.vms)
+        self.assertEqual(self.told, [], "Proxmox may still show it: the panel is told at the next round")
+        self.later(p.delete, ada, 1000)
+        self.assertEqual(self.told, [("deleted", 1000)])
+        self.later(p.serve, "bob.new@epitech.eu", "debian-13")
+        self.later(p.serve, ada, "-")
+        self.assertEqual((self.offered, sorted(self.s.vms)), ([ada], [1001, 1002]))
+        self.later(p.serve, ada, "almalinux-10")
+        self.assertEqual((self.assigned[ada], p.find(self.db, ada)), (1000, before))
+        self.assertIn(f"ip6={before[2]}/64", self.s.vms[1000]["config"]["ipconfig0"])
 
     def test_the_late_list_of_proxmox_is_not_believed(self):
         self.big_old_vm()
@@ -406,15 +461,20 @@ class Test(unittest.TestCase):
         ):
             with self.assertRaises(p.Refused):
                 self.later(p.reinstall, email, system, vmid)
+            if system != "windows":
+                with self.assertRaises(p.Refused):
+                    self.later(p.delete, email, vmid)
         p.reinstall(self.db, "ada.old@epitech.eu", "debian-13", 1000, dry_run=True)
         good, self.s.group = self.s.group, []
         with self.assertRaisesRegex(p.Refused, "student-isolation"):
             self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         self.s.group = good
-        self.db.executemany("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, '', 'told')", [(1,)] * p.MAX_REINSTALLS)
+        self.db.executemany("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, '', 'told')", [(1,)] * p.MAX_ERASED)
         with self.assertRaisesRegex(p.Refused, "in a day"):
             self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
-        self.assertEqual((self.s.calls, self.reinstalled), ([], []))
+        with self.assertRaisesRegex(p.Refused, "in a day"):
+            self.later(p.delete, "ada.old@epitech.eu", 1000)
+        self.assertEqual((self.s.calls, self.reinstalled, self.told), ([], [], []))
 
     def test_a_task_that_fails_is_a_failure(self):
         self.s.exitstatus = "no space left"
@@ -461,6 +521,7 @@ class Test(unittest.TestCase):
 
         rounds = iter([["bob@epitech.eu debian-13", "stranger@epitech.eu -", "eve@epitech.eu ?", "eve@epitech.eu debian-13 1007"], OSError("panel is down"), ["bob@epitech.eu debian-13"]])
         # The pair of infra.db stays open while the panel does not answer. Then nobody wants it any more.
+        changes = iter([["bob@epitech.eu 1005 delete", "stranger@epitech.eu 1006 delete", "eve@epitech.eu 1007 2 4096 32"], []])
         wanted = iter([["1001 1000 1", "1003 1002 0"], OSError("panel is down"), ["1002 1003 0"]])
         self.db.execute("INSERT INTO links VALUES (1000, 1001)")
         linked = []
@@ -471,7 +532,7 @@ class Test(unittest.TestCase):
                 raise p.Refused("broken")
 
         def panel(order):
-            answer = next(rounds if order == "list" else wanted)
+            answer = next({"list": rounds, "changes": changes, "links": wanted}[order])
             if isinstance(answer, OSError):
                 raise answer
             return answer
@@ -479,12 +540,18 @@ class Test(unittest.TestCase):
         def reinstall(_, email, system, vmid, dry_run):
             served.append((email, system, vmid))
 
-        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, link=link, panel=panel, open_database=lambda _: self.db), mock.patch.object(
+        changed = []
+
+        def change(_, *words):
+            changed.append(words)
+
+        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, open_database=lambda _: self.db), mock.patch.object(
             p.time, "sleep", side_effect=[None, None, KeyboardInterrupt]
         ):
             with self.assertRaises(KeyboardInterrupt):
                 p.main()
         self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
+        self.assertEqual(changed, [("bob@epitech.eu", 1005), ("eve@epitech.eu", 1007, "2", "4096", "32")])
         self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])
 
     def test_an_empty_database_stops_the_service(self):

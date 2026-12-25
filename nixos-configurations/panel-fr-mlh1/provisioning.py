@@ -1,4 +1,4 @@
-"""What provision-fr-mlh1 may ask over SSH: who waits for a VM or a new system, with which SSH keys, which VMs may talk to each other, and to say that it is done."""
+"""What provision-fr-mlh1 may ask over SSH: who waits for a VM, a new system, a new size or a deletion, with which SSH keys, which VMs may talk to each other, and to say that it is done."""
 
 import json
 import os
@@ -7,13 +7,15 @@ import sys
 
 words = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
 database = sqlite3.connect("file:/var/lib/pve-panel/panel.db?mode=rw", uri=True, timeout=20, isolation_level=None)
-WAITING = "NOT is_admin AND NOT deleting AND (SELECT COUNT(*) FROM vms WHERE user_id = users.id) < vm_count"
+WAITING = "NOT is_admin AND NOT deleting AND (SELECT COUNT(*) FROM vms WHERE user_id = users.id) < max_servers"
 NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
 
 if words == ["list"]:
+    # Fails until the panel has started once with the quotas: before that, "os" can be the system of a VM that exists.
+    database.execute("SELECT resize FROM vms LIMIT 1")
     # The system: "-" before the offer, "?" before the choice.
     for email, system in database.execute(f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"):
-        print(email, "-" if system is None else system or "?")
+        print(email, "-" if system is None else "?" if system in ("", "full") else system)
     reinstalls = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"
     for row in database.execute(reinstalls):
         print(*row)
@@ -22,8 +24,25 @@ elif len(words) == 2 and words[0] == "offer":
 elif len(words) == 2 and words[0] == "keys":
     for (keys,) in database.execute("SELECT ssh_keys FROM users WHERE email = ? AND ssh_keys != ''", (words[1],)):
         print(keys)
+elif words == ["changes"]:
+    # What the owners ask for the VMs that exist: "email vmid delete", or "email vmid cores MB GB".
+    asked = "SELECT email, vmid, CASE WHEN remove THEN 'delete' ELSE resize END FROM vms JOIN users ON users.id = user_id"
+    for row in database.execute(f"{asked} WHERE remove OR resize != 'full' ORDER BY vmid"):
+        print(*row)
+elif len(words) == 2 and words[0] == "resized" and words[1].isdecimal():
+    database.execute("UPDATE vms SET resize = NULL WHERE vmid = ?", (int(words[1]),))
+elif len(words) == 2 and words[0] == "deleted" and words[1].isdecimal():
+    database.execute("PRAGMA foreign_keys = ON")  # with it go the people it is shared with, and its links
+    if database.execute("DELETE FROM vms WHERE vmid = ? AND remove", (int(words[1]),)).rowcount:
+        database.execute("INSERT INTO audit_log (vmid, action) VALUES (?, 'server_deleted')", (int(words[1]),))
+elif len(words) == 2 and words[0] == "full":
+    # No room for the new VM of this person, or for the new size of this VM.
+    if words[1].isdecimal():
+        database.execute("UPDATE vms SET resize = 'full' WHERE vmid = ? AND resize IS NOT NULL", (int(words[1]),))
+    else:
+        database.execute(f"UPDATE users SET os = 'full' WHERE email = ? AND os IS NOT NULL AND {WAITING}", (words[1],))
 elif len(words) == 2 and words[0] == "size":
-    # "cores MB GB", only if an admin chose a size.
+    # "cores MB GB", what they chose for their next VM.
     for (size,) in database.execute("SELECT vm_size FROM users WHERE email = ? AND vm_size IS NOT NULL", (words[1],)):
         print(size)
 elif len(words) == 2 and words[0] == "servers":
@@ -39,8 +58,8 @@ elif len(words) == 3 and words[0] == "assign" and words[1].isdecimal():
         sys.exit("refused: the VM is taken, or the student is unknown or has enough")
     # A new system, unlike a VM that existed before: the panel waits for the end of cloud-init.
     database.execute(f"UPDATE vms SET setup = {NOW} WHERE vmid = ? AND EXISTS (SELECT 1 FROM users WHERE id = user_id AND os != '')", (vmid,))
-    # One more? They choose its system too.
-    database.execute(f"UPDATE users SET os = NULL WHERE email = ? AND {WAITING}", (email,))
+    # This system is not for the next one.
+    database.execute("UPDATE users SET os = NULL WHERE email = ?", (email,))
     detail = json.dumps({"email": email})
     database.execute("INSERT INTO audit_log (vmid, action, detail) VALUES (?, 'vm_creator_assign', ?)", (vmid, detail))
 elif len(words) == 2 and words[0] == "reinstalled" and words[1].isdecimal():
@@ -54,4 +73,4 @@ elif words == ["links"]:
 elif len(words) == 3 and words[0] == "linked" and words[1].isdecimal() and words[2].isdecimal():
     database.execute("UPDATE vm_links SET open = 1 WHERE accepted AND asker = ? AND other = ?", (int(words[1]), int(words[2])))
 else:
-    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, links, or linked VMID VMID")
+    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, or linked VMID VMID")

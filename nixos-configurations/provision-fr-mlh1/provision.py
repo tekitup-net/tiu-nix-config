@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Give each student who signs in to the panel their VM: the one they have, or a new one
-with the system they choose there. Erase and make again the VM of those who ask for it.
+with the system and the size they choose there. Erase and make again, delete, or change the size
+of the VM of those who ask for it.
 Let two VMs through the firewall when both owners want it.
 
 Every 30 seconds, ask the panel who is waiting. What failed is tried again where it stopped,
@@ -26,7 +27,7 @@ PVE_URL = os.environ.get("PVE_URL", "https://10.30.10.212:8006")  # HV-MUL-TIU-I
 PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
 DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
 SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
-INTERVAL = 30
+INTERVAL = int(os.environ.get("INTERVAL", 30))  # seconds
 
 # The certificate of a node is signed by the cluster and names its IP address. Python also wants
 # a "key usage" that Proxmox does not put in its CA. The signature and the address are still checked.
@@ -63,11 +64,12 @@ VM = {
 DISK = 32  # GB
 DISK_SPEED = "mbps_rd=50,mbps_wr=50,iops_rd=1000,iops_wr=1000,iops_rd_max=2000,iops_wr_max=2000"
 MAX_SERVERS = 5  # for one person
-MAX_EXTRA = 20  # VMs that are not the first one of a person, for everybody: a stolen panel must not fill the nodes
+MAX_EXTRA = 60  # VMs that are not the first one of a person, for everybody: each one keeps an address for good
+MAX_MEMORY = 380  # GB used on all the nodes, then only first VMs: two nodes must be able to run everything during an update
 DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at once takes longer
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 MAX_LINKS = 30  # pairs of VMs that may talk to each other: a stolen panel must not undo the isolation of all the students
-MAX_REINSTALLS = 10  # a day, for everybody: a stolen panel must not erase all the VMs
+MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
 # and what it must block. Proxmox starts a VM whose group is missing, so we check it ourselves.
@@ -83,6 +85,10 @@ RULES = [
 
 class Refused(Exception):
     """A human has to look at it."""
+
+
+class Full(Exception):
+    """There is no room for it: the student is told, and asks for something smaller."""
 
 
 def log(*words):
@@ -120,7 +126,7 @@ def pve(method, path, **params):
 
 
 def panel(*words):
-    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "links", "linked VMID VMID"."""
+    """Run one of the orders the panel accepts: "list", "offer EMAIL", "keys EMAIL", "size EMAIL", "servers EMAIL", "assign VMID EMAIL", "reinstalled VMID", "changes", "resized VMID", "deleted VMID", "full EMAIL|VMID", "links", "linked VMID VMID"."""
     command = ["ssh", "-i", f"{SECRETS}/ssh_key", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PANEL, *map(str, words)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60)
     if result.returncode:
@@ -137,10 +143,15 @@ def ssh_keys(email):
 
 
 def size_of(email):
-    """The size that an admin chose for this person in the panel, or {} for the usual one."""
-    size = dict(zip(MAX_SIZE, map(int, " ".join(panel("size", email)).split())))
-    if size and (size.keys() != MAX_SIZE.keys() or any(not 0 < size[key] <= MAX_SIZE[key] for key in size)):
-        raise Refused(f"the size {size} is not between 0 and {MAX_SIZE}")
+    """The size that this person chose in the panel for their next VM, or {} for the usual one."""
+    words = " ".join(panel("size", email)).split()
+    return checked_size(words) if words else {}
+
+
+def checked_size(words):
+    size = dict(zip(MAX_SIZE, map(int, words)))
+    if len(words) != len(MAX_SIZE) or any(not 0 < size[key] <= MAX_SIZE[key] for key in size):
+        raise Refused(f"the size {words} is not between 0 and {MAX_SIZE}")
     return size
 
 
@@ -205,7 +216,7 @@ def reserve(database, who, node, guests):
     if " " in who:
         [extra] = database.execute("SELECT COUNT(*) FROM assignments WHERE user_id LIKE '% %'").fetchone()
         if extra >= MAX_EXTRA or int(who.split()[1]) > MAX_SERVERS:
-            raise Refused(f"already {extra} VMs that are not the first one of a person, or too many for this one")
+            raise Full(f"already {extra} VMs that are not the first one of a person, or too many for this one")
     used = {row[0] for row in database.execute("SELECT ipv4_address FROM assignments")} | {IPV4_GATEWAY}
     ipv4 = next((str(ip) for ip in IPV4.hosts() if str(ip) not in used), None)
     if ipv4 is None:
@@ -225,13 +236,26 @@ def reserve(database, who, node, guests):
 
 def check_room(node, memory):
     if node["maxmem"] - node["mem"] < memory * 2**20:
-        raise OSError(f"{node['node']} has less than {memory} MB of free memory")
+        raise Full(f"{node['node']} has less than {memory} MB of free memory")
 
 
-def freest_node(memory):
+def online_nodes():
     nodes = [n for n in pve("GET", "/nodes") if n["node"] in NODES and n["status"] == "online"]
     if not nodes:
         raise OSError("no node is online")
+    return nodes
+
+
+def check_total(nodes, memory):
+    used = sum(node["mem"] for node in nodes) / 2**30
+    if used + memory / 1024 > MAX_MEMORY:
+        raise Full(f"the nodes use {used:.0f} GB, {memory} MB more is over {MAX_MEMORY} GB")
+
+
+def freest_node(memory, extra=False):
+    nodes = online_nodes()
+    if extra:
+        check_total(nodes, memory)
     best = min(nodes, key=lambda n: n["mem"] / n["maxmem"])
     check_room(best, memory)
     return best["node"]
@@ -335,8 +359,13 @@ def serve(database, email, system, dry_run=False):
         check_isolation()
         keys = ssh_keys(email)
         size = {key: value for key, value in size_of(email).items() if key != "disk"}
-        node = freest_node(size.get("memory", VM["memory"]))
-        row = row or reserve(database, who, node, guests)
+        try:
+            node = freest_node(size.get("memory", VM["memory"]), extra=" " in who)
+            row = row or reserve(database, who, node, guests)
+        except Full as error:
+            panel("full", email)
+            log(f"{who}: no new VM, {error}")
+            return
         guests[row[0]] = create(who, system, *row, node, **size, **keys)
     vmid, *addresses = row
     guest = guests[vmid]
@@ -352,16 +381,74 @@ def serve(database, email, system, dry_run=False):
     log(f"{email}: VM {vmid} is in the panel")
 
 
+def theirs(database, email, vmid):
+    """The VM of a student that they may change: its name in infra.db, what infra.db knows, and Proxmox (None: missing)."""
+    who, row = next(((who, row) for who, row in servers(database, email) if row and row[0] == vmid), (email, None))
+    guest = get_guests().get(vmid)
+    if row is None:
+        raise Refused(f"VM {vmid} is not theirs in infra.db, it is not changed")
+    if guest and (guest["name"].lower() != vm_name(who).lower() or guest.get("pool") != POOL):
+        raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not changed")
+    return who, row, guest
+
+
+def check_erased(database):
+    query = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 day')"
+    if database.execute(query).fetchone()[0] >= MAX_ERASED:
+        raise Refused(f"already {MAX_ERASED} VMs erased in a day, look at who asks for it")
+
+
+def erase(guest):
+    path = f"/nodes/{guest['node']}/qemu/{guest['vmid']}"
+    if guest["status"] != "stopped":
+        pve("POST", f"{path}/status/stop")
+    pve("DELETE", path)
+
+
+def delete(database, email, vmid):
+    """Delete the VM of a student. Its number and its addresses stay theirs, for their next one."""
+    _, _, guest = theirs(database, email, vmid)
+    if guest is None:
+        # Said at the next round only: the list of Proxmox is late, and would give them the VM just deleted.
+        panel("deleted", vmid)
+        log(f"{email}: VM {vmid} is deleted")
+        return
+    check_erased(database)
+    with database:
+        # Counted with the reinstallations, before: a failure must not hide it.
+        database.execute("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, 'deleted', 'told')", (vmid,))
+    log(f"{email}: deleting VM {vmid}")
+    erase(guest)
+
+
+def resize(database, email, vmid, *size):
+    """Change the size of a VM. The new CPU and memory wait for a restart, which the student does in the panel."""
+    size = checked_size(size)
+    _, _, guest = theirs(database, email, vmid)
+    if guest is None:
+        raise Refused(f"VM {vmid} does not exist in Proxmox")
+    path = f"/nodes/{guest['node']}/qemu/{vmid}"
+    more = size["memory"] - int(pve("GET", f"{path}/config")["memory"])
+    try:
+        if more > 0:
+            nodes = online_nodes()
+            check_total(nodes, more)
+            check_room(next(node for node in nodes if node["node"] == guest["node"]), more)
+    except Full as error:
+        panel("full", vmid)
+        log(f"{email}: VM {vmid} keeps its size, {error}")
+        return
+    grow(path, size["disk"])
+    pve("PUT", f"{path}/config", cores=size["cores"], sockets=1, memory=size["memory"])
+    panel("resized", vmid)
+    log(f"{email}: VM {vmid} has a new size, {size}")
+
+
 def reinstall(database, email, system, vmid, dry_run=False):
     """Erase the VM of a student and make it again: same number, addresses, card, size and speed."""
     if system not in SYSTEMS:
         raise Refused(f"the system {system} is unknown here")
-    who, row = next(((who, row) for who, row in servers(database, email) if row and row[0] == vmid), (email, None))
-    guest = get_guests().get(vmid)
-    if row is None:
-        raise Refused(f"VM {vmid} is not theirs in infra.db, it is not erased")
-    if guest and (guest["name"].lower() != vm_name(who).lower() or guest.get("pool") != POOL):
-        raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not erased")
+    who, row, guest = theirs(database, email, vmid)
     if dry_run:
         log(f"{email}: would erase VM {vmid} and install {system}")
         return
@@ -372,9 +459,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
         check_isolation()
         if guest is None:
             raise Refused(f"VM {vmid} does not exist in Proxmox")
-        query = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 day')"
-        if database.execute(query).fetchone()[0] >= MAX_REINSTALLS:
-            raise Refused(f"already {MAX_REINSTALLS} reinstallations in a day, look at who asks for them")
+        check_erased(database)
         config = pve("GET", f"/nodes/{guest['node']}/qemu/{vmid}/config")
         if "firewall=1" not in config["net0"].split(","):
             raise Refused(f"the network card of VM {vmid} has no firewall")
@@ -390,10 +475,7 @@ def reinstall(database, email, system, vmid, dry_run=False):
         keys = ssh_keys(email)
         if guest and UNFINISHED not in tags_of(guest):
             log(f"{email}: erasing VM {vmid}")
-            path = f"/nodes/{guest['node']}/qemu/{vmid}"
-            if guest["status"] != "stopped":
-                pve("POST", f"{path}/status/stop")
-            pve("DELETE", path)
+            erase(guest)
             guest = None
         finish(guest or create(who, system, *row, node, **kept, **keys), addresses, disk)
         # From here, a new try must not erase the new VM.
@@ -474,9 +556,10 @@ def main(dry_run=False):
         try:
             students = set(secret("students").lower().split())
             waiting = [line.lower().split() for line in panel("list")]
+            changes = [line.lower().split() for line in panel("changes")]
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell who is waiting: {error}")
-            waiting, students = [], set()
+            waiting, changes, students = [], [], set()
         for email, system, *vmid in waiting:
             if system == "?" and not dry_run:
                 continue  # the student has not chosen yet
@@ -490,6 +573,15 @@ def main(dry_run=False):
                 attempt(email, reinstall, database, email, system, int(vmid[0]), dry_run)
             else:
                 attempt(email, serve, database, email, system, dry_run)
+        for email, vmid, *change in changes:
+            if email not in students:
+                continue
+            if dry_run:
+                log(f"{email}: would change VM {vmid}: {' '.join(change)}")
+            elif change == ["delete"]:
+                attempt(f"{email}, deletion of {vmid}", delete, database, email, int(vmid))
+            else:
+                attempt(f"{email}, size of {vmid}", resize, database, email, int(vmid), *change)
         # After the reinstallations, which empty the firewall of a VM.
         try:
             for name, work, its_words in links(database, panel("links"), dry_run):
