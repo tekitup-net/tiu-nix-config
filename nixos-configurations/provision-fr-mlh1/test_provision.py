@@ -61,7 +61,7 @@ class Proxmox(BaseHTTPRequestHandler):
                 del s.vms[int(vmid)]
                 data = f"UPID:{node}:destroy:"
             elif rest == "config" and self.command == "GET":
-                data = vm["config"]
+                data = {**vm.get("config", {}), "tags": vm.get("tags", "")}
             elif rest == "config" and "tags" in q | dict.fromkeys(q.get("delete", "").split(",")):
                 vm["tags"] = q.get("tags", "")
                 vm["name"] = q.get("name", vm["name"])
@@ -341,6 +341,29 @@ class Test(unittest.TestCase):
         p.let_through(1000, "2a0c::1", False)
         self.assertEqual(self.s.calls, [])
 
+    def test_an_admin_suspends_a_vm_in_the_panel(self):
+        ada, path = self.s.vms[1000], f"/nodes/{p.NODES[2]}/qemu/1000"
+        p.seize(1000, dry_run=True)
+        self.assertEqual(self.s.calls, [])
+        p.seize(1000)
+        self.assertEqual((ada["tags"], ada["status"]), ("owner-ada.old;seizure", "stopped"))
+        change = {"tags": "owner-ada.old;seizure", "onboot": "0", "protection": "1"}
+        self.assertEqual(self.s.calls, [("POST", f"{path}/status/stop", {}), ("PUT", f"{path}/config", change)])
+        # Once, also while the list of Proxmox is late: an admin may start it to look at it.
+        ada["status"] = "running"
+        p.seize(1000)
+        self.s.late = None
+        p.seize(1000)
+        self.assertEqual((len(self.s.calls), ada["status"]), (2, "running"))
+        del self.s.vms[1002]["pool"]
+        self.s.late = None
+        for vmid in (1002, 7):
+            with self.assertRaisesRegex(p.Refused, "by hand"):
+                p.seize(vmid)
+        self.assertEqual(p.seizures(["1000", "1002"]), [1000, 1002])
+        with self.assertRaisesRegex(ValueError, "more than"):
+            p.seizures(map(str, range(p.MAX_SEIZED + 1)))
+
     def test_the_size_that_an_admin_chose(self):
         self.size = ["4 6144 120"]
         self.s.broken = [("PUT", f"/nodes/{p.NODES[1]}/qemu/1001/firewall/options")]
@@ -575,9 +598,11 @@ class Test(unittest.TestCase):
                 raise p.Refused("broken")
 
         waits, states = iter([["a"], OSError("panel is down"), KeyboardInterrupt()]), []
+        # One VM to suspend, then the panel is down, then too many to be an admin.
+        suspended, seized = iter([["1004"], OSError("panel is down"), [str(vmid) for vmid in range(p.MAX_SEIZED + 1)]]), []
 
         def panel(order, *words):
-            answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits}[order])
+            answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
             if order == "wait":
                 states.append(words)
             if isinstance(answer, BaseException):
@@ -592,7 +617,7 @@ class Test(unittest.TestCase):
         def change(_, *words):
             changed.append(words)
 
-        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, open_database=lambda _: self.db), mock.patch.object(
+        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, seize=lambda vmid, _: seized.append(vmid), open_database=lambda _: self.db), mock.patch.object(
             p.time, "sleep"
         ) as sleep:
             with self.assertRaises(KeyboardInterrupt):
@@ -601,6 +626,7 @@ class Test(unittest.TestCase):
         self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
         self.assertEqual(changed, [("bob@epitech.eu", 1005), ("eve@epitech.eu", 1007, "2", "4096", "32")])
         self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])
+        self.assertEqual(seized, [1004])
 
     def test_an_empty_database_stops_the_service(self):
         with mock.patch.object(p, "DATA", self.enterContext(tempfile.TemporaryDirectory())):

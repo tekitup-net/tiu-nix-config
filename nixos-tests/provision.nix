@@ -29,7 +29,7 @@ let
   # The part of the database of the panel that these orders use.
   database = pkgs.writeText "panel.sql" ''
     CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, max_servers INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
-    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER, resize TEXT, remove INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER, resize TEXT, remove INTEGER NOT NULL DEFAULT 0, suspended INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE vm_links (asker INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, other INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
@@ -195,6 +195,11 @@ pkgs.testers.runNixOSTest {
     outside.succeed("sleep 5")
     sql("UPDATE users SET max_servers = 3 WHERE id = 2")
     outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT LENGTH(os) FROM users WHERE id = 2")" = 0 ]', timeout=6)
+
+    # An admin suspends a VM in the panel: it is stopped and gets its tag in seconds.
+    sql("UPDATE vms SET suspended = 1 WHERE vmid = 1001")
+    provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1001: seized'", timeout=6)
+    outside.succeed("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1001/config | grep -q 'seizure'")
 
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]

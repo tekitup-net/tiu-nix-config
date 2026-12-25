@@ -51,9 +51,13 @@ The list of the students is encrypted, one address per line. Commit and push aft
   Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the
   same number and addresses. A student can do the same with "Delete server".
 - **Delete it for good:** first remove the student from the list, then do the same.
-- **Seize a VM, for an abuse report:** in Proxmox, stop it, add the tag `seizure`, set Protection to Yes and Start at boot
-  to No. The panel shows it as "Suspended" to its owner, who can do nothing with it and gets no other one until the tag is
-  removed. An admin can still change it in Proxmox.
+- **Seize a VM, for an abuse report:** in the admin pages of the panel, Servers, click "Suspend". Its owner is blocked at
+  once, and this service stops the VM, gives it the tag `seizure`, sets Protection to Yes and Start at boot to No (by hand
+  in Proxmox: the same four things). The panel shows it as "Suspended" to its owner, who can do nothing with it and gets no
+  other one. An admin can still change it in Proxmox, and start it to look at it.
+- **Give it back:** first "Lift suspension" in the panel, then in Proxmox remove the tag and set Protection to No. In this
+  order: while it is suspended in the panel, this service seizes it again. The panel alone cannot give a VM back, so that
+  someone who steals it cannot either. No more than 5 VMs are suspended in the panel at once (`MAX_SEIZED`).
 - **Block a student and keep the VM:** remove them from the list, set the customer to "Not assigned", stop the VM.
 
 Do not use "Delete server" in the admin pages: the panel has no right to delete, so it stops the VM and then fails.

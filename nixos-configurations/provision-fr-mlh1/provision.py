@@ -71,6 +71,7 @@ DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at onc
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 # Pairs of VMs of two different people that may talk to each other: a stolen panel must not undo the isolation of all the students.
 MAX_LINKS = 30
+MAX_SEIZED = 5  # VMs suspended in the panel at once: a stolen panel must not stop the VMs of all the students
 MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -360,6 +361,32 @@ def get_guests():
     return {guest["vmid"]: guest for guest in pve("GET", "/cluster/resources", type="vm")}
 
 
+def seizures(lines):
+    """The VMs that an admin suspended in the panel."""
+    wanted = [int(line) for line in lines]
+    if len(wanted) > MAX_SEIZED:
+        raise ValueError(f"{len(wanted)} VMs, more than {MAX_SEIZED}: look at who asks")
+    return wanted
+
+
+def seize(vmid, dry_run=False):
+    """Stop a VM that an admin suspended in the panel, and keep it as it is. Once: an admin may start it to look at it."""
+    guest = get_guests().get(vmid)
+    if not guest or guest.get("pool") != POOL or guest.get("type", "qemu") != "qemu":
+        raise Refused(f"VM {vmid} is not a VM of the pool {POOL}: seize it by hand")
+    path = f"/nodes/{guest['node']}/qemu/{vmid}"
+    if SEIZED in tags_of(guest):
+        return
+    tags = tags_of(pve("GET", f"{path}/config"))  # the list is late
+    if SEIZED in tags:
+        return
+    if dry_run:
+        return log(f"would seize VM {vmid}")
+    pve("POST", f"{path}/status/stop")
+    pve("PUT", f"{path}/config", tags=";".join([*tags, SEIZED]), onboot=0, protection=1)
+    log(f"VM {vmid}: seized")
+
+
 def serve(database, email, system, dry_run=False):
     """Bring one student from "no VM in the panel" to "their VM in the panel"."""
     guests, given = get_guests(), {int(vmid) for vmid in panel("servers", email)}
@@ -602,6 +629,12 @@ def main(dry_run=False):
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell who is waiting: {error}")
             waiting, changes, students = [], [], set()
+        # First: a VM that an admin suspends is stopped before anything else is done.
+        try:
+            for vmid in seizures(panel("suspended")):
+                attempt(f"seizure of VM {vmid}", seize, vmid, dry_run)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            log(f"cannot tell which VMs to suspend: {error}")
         for email, system, *vmid in waiting:
             if system == "?" and not dry_run:
                 continue  # the student has not chosen yet
