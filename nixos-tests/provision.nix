@@ -22,7 +22,7 @@ let
     s.calls, s.broken, s.exitstatus = [], [], "OK"
     s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
     s.nodes = [{"node": n, "status": "online", "mem": 2**30, "maxmem": 64 * 2**30} for n in p.NODES]
-    s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": p.vm_name("ada@epitech.eu"), "status": "running", "pool": p.POOL,
+    s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": "ada", "tags": p.owner_tag("ada@epitech.eu"), "status": "running", "pool": p.POOL,
                     "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "virtio0": "x,size=64G", "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
     s.serve_forever()
   '';

@@ -36,12 +36,16 @@ A failure is tried again after 1, 2, 4... up to 60 minutes. A VM that is not fin
 
 ## What an admin does by hand
 
+infra.db says whose VM it is. In Proxmox, a VM is named after its number, `vps-1051`, and its tag says the same as infra.db,
+`owner-first.last`: keep this tag, without it nothing changes this VM any more. The VMs made before 26 December 2026 keep
+their long name until they are reinstalled.
+
 The list of the students is encrypted, one address per line. Commit and push after a change:
 
     sops secrets/provision-fr-mlh1/provision.yaml
 
 - **Give more to a person:** in the admin pages of the panel, "Limits" of the person, "Quota". They choose the rest. The
-  second VM is "address 2" in infra.db and its name ends with `-2`. The speed of the disk and of the network of a VM is
+  second VM is "address 2" in infra.db. The speed of the disk and of the network of a VM is
   changed in Proxmox, and a reinstall keeps it.
 - **Make a VM again:** delete it in Proxmox, then in the admin pages of the panel (it shows "deleted in
   Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the

@@ -102,8 +102,8 @@ class Test(unittest.TestCase):
         s.calls, s.broken, s.exitstatus, s.late = [], [], "OK", None
         s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
         s.nodes = [{"node": n, "status": "online", "mem": m * 2**30, "maxmem": 10 * 2**30} for n, m in zip(p.NODES, (5, 2, 9))]
-        old = {"vmid": 1000, "node": p.NODES[2], "name": "Ada-Old-epitech-eu-Microsoft-SSO", "status": "running", "pool": "customers"}
-        s.vms = {1000: old, 1002: {**old, "vmid": 1002, "name": "not-a-student"}}
+        old = {"vmid": 1000, "node": p.NODES[2], "name": "Ada-Old-epitech-eu-Microsoft-SSO", "status": "running", "pool": "customers", "tags": "owner-ada.old"}
+        s.vms = {1000: old, 1002: {**old, "vmid": 1002, "name": "not-a-student", "tags": ""}}
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
@@ -173,8 +173,8 @@ class Test(unittest.TestCase):
         self.later(p.serve, "bob.new@epitech.eu", "debian-13")
         vm = self.s.vms[1001]
         self.assertEqual(self.assigned, {"bob.new@epitech.eu": 1001})
-        self.assertEqual((vm["node"], vm["status"], vm["name"]), (p.NODES[1], "running", "bob-new-epitech-eu-Microsoft-SSO"))
-        self.assertEqual(vm["tags"], "")
+        self.assertEqual((vm["node"], vm["status"], vm["name"]), (p.NODES[1], "running", "vps-1001"))
+        self.assertEqual(vm["tags"], "owner-bob.new")
         self.assertIn("import-from=proxmox-storage:import/debian-13.qcow2,", vm["config"]["virtio0"])
         self.assertIn("ip=10.40.20.2/24,gw=10.40.20.254,ip6=2a0c:b641:891:1:", vm["config"]["ipconfig0"])
         self.assertEqual(len(vm["ipset"]), 2)
@@ -217,14 +217,14 @@ class Test(unittest.TestCase):
 
     def big_old_vm(self):
         net0 = "virtio=BC:24:11:66:88:B4,bridge=vmbr0,firewall=1,rate=12.5,tag=4020"
-        self.s.vms[1000].update(config={"cores": 8, "memory": "16384", "net0": net0, "cicustom": "user=x", "virtio0": "proxmox-storage:1000/d.qcow2,discard=on,iops_rd=2000,mbps_rd=100,size=64G"}, tags="overclock", maxdisk=64 * 2**30)
+        self.s.vms[1000].update(config={"cores": 8, "memory": "16384", "net0": net0, "cicustom": "user=x", "virtio0": "proxmox-storage:1000/d.qcow2,discard=on,iops_rd=2000,mbps_rd=100,size=64G"}, tags="overclock;owner-ada.old", maxdisk=64 * 2**30)
         return net0
 
     def test_reinstall_keeps_the_number_the_addresses_and_the_size(self):
         net0 = self.big_old_vm()
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         vm, config = self.s.vms[1000], self.s.vms[1000]["config"]
-        self.assertEqual((vm["status"], vm["tags"], vm["node"], vm["pool"]), ("running", "overclock", p.NODES[2], "customers"))
+        self.assertEqual((vm["status"], vm["tags"], vm["node"], vm["pool"]), ("running", "owner-ada.old;overclock", p.NODES[2], "customers"))
         self.assertEqual((config["cores"], config["memory"], config["net0"]), ("8", "16384", net0))
         self.assertIn("ip=10.40.20.1/24", config["ipconfig0"])
         self.assertIn("import/debian-13.qcow2", config["virtio0"])
@@ -292,10 +292,23 @@ class Test(unittest.TestCase):
         self.do_links()
         self.assertEqual(len(bob["rules"]), len(p.RULES))
 
-    def test_the_name_says_microsoft_only_for_epitech(self):
-        self.assertEqual(p.vm_name("Bob.New@Epitech.eu"), "Bob-New-Epitech-eu-Microsoft-SSO")
-        self.assertEqual(p.vm_name("jo.doe@gmail.com"), "jo-doe-gmail-com")
-        self.assertEqual(p.vm_name("jo@notepitech.eu"), "jo-notepitech-eu")
+    def test_the_tag_of_the_owner(self):
+        self.assertEqual(p.owner_tag("Bob.New@Epitech.eu 2"), "owner-bob.new")
+        self.assertEqual(p.owner_tag("jo.doe@gmail.com"), "owner-jo.doe_gmail.com")
+        self.assertEqual(p.owner_tag("jo@notepitech.eu"), "owner-jo_notepitech.eu")
+
+    def test_nothing_changes_a_vm_without_the_tag_of_its_owner(self):
+        ada, vm = "ada.old@epitech.eu", self.s.vms[1000]
+        self.big_old_vm()
+        for tags in ("", "overclock", "owner-bob", "owner-ada.old2;overclock"):
+            vm["tags"] = tags
+            for work in ((p.serve, ada, "-"), (p.delete, ada, 1000), (p.reinstall, ada, "debian-13", 1000), (p.resize, ada, 1000, "2", "4096", "64")):
+                with self.subTest(tags=tags, work=work), self.assertRaisesRegex(p.Refused, "does not have the tag owner-ada.old:"):
+                    self.later(*work)
+        self.assertEqual((self.s.calls, self.assigned), ([], {}))
+        vm["tags"] = "overclock;owner-ada.old"
+        self.later(p.delete, ada, 1000)
+        self.assertNotIn(1000, self.s.vms)
 
     def test_the_size_that_an_admin_chose(self):
         self.size = ["4 6144 120"]
@@ -323,7 +336,7 @@ class Test(unittest.TestCase):
             self.later(p.serve, ada, "debian-13")
         self.later(p.serve, ada, "debian-13")
         first, second = self.s.vms[1000], self.s.vms[1001]
-        self.assertEqual((self.assigned, second["name"], second["status"]), ({ada: 1001}, "ada-old-epitech-eu-Microsoft-SSO-2", "running"))
+        self.assertEqual((self.assigned, second["name"], second["status"]), ({ada: 1001}, "vps-1001", "running"))
         self.assertIn("Student: ada.old@epitech.eu\n", second["config"]["description"])
         self.assertEqual(self.db.execute("SELECT COUNT(DISTINCT ipv6_address), COUNT(*) FROM assignments").fetchone(), (2, 2))
         self.assertEqual(sum(path.endswith("/qemu") for _, path, _ in self.s.calls), 1)
@@ -335,16 +348,12 @@ class Test(unittest.TestCase):
         self.assertEqual((again["name"], again["ipset"]), (second["name"], second["ipset"]))
         self.assertIn("almalinux-10", again["config"]["virtio0"])
         self.later(p.reinstall, ada, "debian-13", 1000)
-        self.assertEqual((self.s.vms[1000]["name"], self.s.vms[1001]), (p.vm_name(ada), again))
+        self.assertEqual((self.s.vms[1000]["name"], self.s.vms[1001]), ("vps-1000", again))
         # The first one is gone from Proxmox and from the panel: it is the one made again.
         del self.s.vms[1000]
         self.given = ["1001"]
         self.later(p.serve, ada, "debian-13")
         self.assertEqual((self.assigned[ada], sorted(self.s.vms)), (1000, [1000, 1001, 1002]))
-        # The number of one of hers with the name of the other is not enough.
-        self.s.vms[1001]["name"] = p.vm_name(ada)
-        with self.assertRaises(p.Refused):
-            self.later(p.reinstall, ada, "debian-13", 1001)
 
     def test_not_too_many_vms(self):
         ada = "ada.old@epitech.eu"
@@ -358,8 +367,6 @@ class Test(unittest.TestCase):
         self.given = ["5000"]
         self.later(p.serve, "bob.new@epitech.eu", "debian-13")
         self.assertEqual((self.told, self.s.calls), ([("full", ada), ("full", "bob.new@epitech.eu")], []))
-        long = "a" * 80 + "@epitech.eu"
-        self.assertEqual((len(p.vm_name(long)), p.vm_name(f"{long} 2")[-3:], len(p.vm_name(f"{long} 2"))), (63, "a-2", 63))
 
     def test_a_size_that_makes_no_sense_makes_nothing(self):
         self.s.calls.clear()
@@ -403,7 +410,7 @@ class Test(unittest.TestCase):
         config = self.s.vms[1000]["config"]
         self.assertEqual((config["cores"], config["sockets"], config["memory"], self.told[2:]), ("4", "1", "18432", [("resized", 1000)]))
         self.assertTrue(config["virtio0"].endswith("size=130G"))
-        self.assertEqual((self.s.vms[1000]["status"], self.s.vms[1000]["tags"]), ("running", "overclock"))
+        self.assertEqual((self.s.vms[1000]["status"], self.s.vms[1000]["tags"]), ("running", "overclock;owner-ada.old"))
         # Less memory needs no room, and a disk never gets smaller.
         with mock.patch.object(p, "MAX_MEMORY", 0):
             self.later(p.resize, ada, 1000, "1", "2048", "32")
@@ -447,7 +454,7 @@ class Test(unittest.TestCase):
         self.panel_is_down = False
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
         self.assertEqual(self.s.vms[1000]["config"]["net0"], net0)
-        self.assertEqual(self.s.vms[1000]["tags"], "overclock")
+        self.assertEqual(self.s.vms[1000]["tags"], "owner-ada.old;overclock")
         self.assertEqual(sum(call[0] == "DELETE" and call[1] == f"{path}/1000" for call in self.s.calls), 2)
         # Asked again later, it is done again.
         self.later(p.reinstall, "ada.old@epitech.eu", "almalinux-10", 1000)

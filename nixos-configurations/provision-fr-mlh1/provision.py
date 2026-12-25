@@ -160,12 +160,10 @@ def user_id(who):
     return f"{who}@Microsoft-SSO"  # as Proxmox names them: the addresses in infra.db depend on it
 
 
-def vm_name(who):
-    email, _, number = who.partition(" ")
-    end = f"-{number}" if number else ""
-    # Only the people of Epitech sign in with Microsoft.
-    name = user_id(email) if email.lower().endswith("@epitech.eu") else email
-    return re.sub("[^A-Za-z0-9]", "-", name)[: 63 - len(end)].strip("-") + end
+def owner_tag(who):
+    """The tag that says in Proxmox whose VM it is. A tag has no "@"."""
+    email = who.split()[0].lower().removesuffix("@epitech.eu")
+    return "owner-" + re.sub("[^a-z0-9_.+-]", "_", email)
 
 
 def open_database(path):
@@ -306,15 +304,25 @@ def create(who, system, vmid, ipv4, ipv6, node, speed=DISK_SPEED, **kept):
     return mark({"vmid": vmid, "node": node, "name": new_name(vmid), "status": "stopped", "pool": POOL}, who, tags)
 
 
+def vm_name(vmid):
+    return f"vps-{vmid}"
+
+
 def new_name(vmid):
     return f"new-{vmid}"
 
 
+def check_owner(guest, who):
+    """infra.db says whose VM it is. Its number alone is not enough: Proxmox could have another machine there."""
+    if guest["name"] != new_name(guest["vmid"]) and owner_tag(who) not in tags_of(guest):
+        raise Refused(f"VM {guest['vmid']}, {guest['name']}, does not have the tag {owner_tag(who)}: it is not changed")
+
+
 def mark(guest, who, tags=()):
-    """Give a VM just created its name and its tag "not ready", at once: until then, its name says that it is not ready."""
+    """Give a VM just created its name and its tags, at once: until then, its name says that it is not ready."""
     # Not in its creation: Proxmox checks the right to set a tag before it puts the VM in the pool, which gives this right.
     if guest["name"] == new_name(guest["vmid"]) and guest.get("pool") == POOL:
-        change = {"name": vm_name(who), "tags": ";".join([UNFINISHED, *tags])}
+        change = {"name": vm_name(guest["vmid"]), "tags": ";".join(dict.fromkeys([UNFINISHED, owner_tag(who), *tags]))}
         pve("PUT", f"/nodes/{guest['node']}/qemu/{guest['vmid']}/config", **change)
         guest.update(change)
     return guest
@@ -341,8 +349,7 @@ def finish(guest, addresses, disk):
         check_isolation()
         set_firewall(path, addresses)
         pve("POST", f"{path}/status/start")
-    others = [tag for tag in tags_of(guest) if tag != UNFINISHED]
-    pve("PUT", f"{path}/config", **({"tags": ";".join(others)} if others else {"delete": "tags"}))
+    pve("PUT", f"{path}/config", tags=";".join(tag for tag in tags_of(guest) if tag != UNFINISHED))
 
 
 def get_guests():
@@ -357,9 +364,8 @@ def serve(database, email, system, dry_run=False):
         guest = guests.get(row[0]) if row else None
         if guest is None:
             log(f"{who}: would create a VM, system: {system}")
-        elif guest["name"].lower() != vm_name(who).lower():
-            log(f"{email}: would refuse, VM {row[0]} is named {guest['name']}")
         else:
+            check_owner(guest, who)
             log(f"{email}: would give VM {row[0]}, pool {guest.get('pool', 'missing')}")
         return
     if row is None or row[0] not in guests:
@@ -381,10 +387,8 @@ def serve(database, email, system, dry_run=False):
             return
         guests[row[0]] = create(who, system, *row, node, **size, **keys)
     vmid, *addresses = row
+    check_owner(guests[vmid], who)
     guest = mark(guests[vmid], who)
-    # The number alone is not enough to hand over a machine: it could be someone else's.
-    if guest["name"].lower() != vm_name(who).lower():
-        raise Refused(f"VM {vmid} is named {guest['name']}, not {vm_name(who)}: assign it by hand in the panel")
     if UNFINISHED in tags_of(guest):
         finish(guest, addresses, size_of(email).get("disk", DISK))
     if guest.get("pool") != POOL:
@@ -400,8 +404,10 @@ def theirs(database, email, vmid):
     guest = get_guests().get(vmid)
     if row is None:
         raise Refused(f"VM {vmid} is not theirs in infra.db, it is not changed")
-    if guest and (guest["name"].lower() not in (vm_name(who).lower(), new_name(vmid)) or guest.get("pool") != POOL):
-        raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not changed")
+    if guest:
+        if guest.get("pool") != POOL:
+            raise Refused(f"VM {vmid} is named {guest['name']}, pool {guest.get('pool', 'missing')}: it is not changed")
+        check_owner(guest, who)
     return who, row, guest
 
 
