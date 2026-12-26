@@ -55,7 +55,8 @@ VM = {
     "scsihw": "virtio-scsi-single",
     "serial0": "socket",
     "vga": "serial0",
-    "virtio0": f"{STORAGE}:0,import-from={STORAGE}:import/%s.qcow2,iothread=1,discard=on",
+    # cache=writeback: on NFS, a confirmed write took 1.9 ms without it and takes 0.25 ms with it. A flush of the VM is still obeyed.
+    "virtio0": f"{STORAGE}:0,import-from={STORAGE}:import/%s.qcow2,iothread=1,cache=writeback,discard=on",
     "ide2": f"{STORAGE}:cloudinit",
     "boot": "order=virtio0",
     "net0": "virtio,bridge=vmbr0,tag=4020,firewall=1,rate=6.25",
