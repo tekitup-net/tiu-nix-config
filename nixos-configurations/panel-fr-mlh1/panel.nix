@@ -61,7 +61,9 @@ in
       # directory of Epitech only. Microsoft does not say that an address is verified: the
       # directory and the domain below are what makes it safe.
       OIDC_ENABLED = "true";
-      OIDC_PORTALS = "customer";
+      # An admin signs in with Microsoft too, if an admin gave these rights to the account of that person:
+      # nobody gets an account on the admin pages by signing in. The code of the panel is asked after Microsoft.
+      OIDC_PORTALS = "customer,admin";
       OIDC_ISSUER = "https://login.microsoftonline.com/901cb4ca-b862-4029-9306-e5cd0f6d9f86/v2.0";
       OIDC_CLIENT_ID = "8bcc9da8-98cb-4c63-82f7-d60f5f496831";
       OIDC_BUTTON_LABEL = "Sign in with Microsoft";
