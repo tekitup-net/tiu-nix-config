@@ -13,7 +13,9 @@ import time
 
 words = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
 database = sqlite3.connect("file:/var/lib/pve-panel/panel.db?mode=rw", uri=True, timeout=20, isolation_level=None)
-WAITING = "NOT is_admin AND NOT deleting AND (SELECT COUNT(*) FROM vms WHERE user_id = users.id) < max_servers"
+# An admin who is also in the list of members has servers like the others. An admin who is not is never offered one.
+MEMBER = "EXISTS (SELECT 1 FROM students WHERE students.email = lower(users.email))"
+WAITING = f"(NOT is_admin OR {MEMBER}) AND NOT deleting AND (SELECT COUNT(*) FROM vms WHERE user_id = users.id) < max_servers"
 NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
 USERS = f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"
 REINSTALLS = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"

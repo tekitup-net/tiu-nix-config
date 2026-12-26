@@ -35,6 +35,9 @@ let
     CREATE TABLE vm_links (asker INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, other INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
+    -- Bob is an admin too, and has servers like the others. An admin who is not a member is never offered one.
+    UPDATE users SET is_admin = 1 WHERE id = 2;
+    INSERT INTO users (email, is_admin) VALUES ('root@tekitup.example', 1);
   '';
 in
 pkgs.testers.runNixOSTest {
@@ -193,8 +196,8 @@ pkgs.testers.runNixOSTest {
     outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT COUNT(*) FROM vms")" = 2 ]', timeout=100)
     assert sql("SELECT COUNT(*) FROM vm_links") == ["0"] and sql("SELECT vmid FROM audit_log WHERE action = 'server_deleted'") == ["1002"]
     outside.fail("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1002/config")
-    provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1001 and VM 1002: not linked any more'", timeout=60)
-    assert not first_rule(1001)
+    # The rule goes a moment after the VM. The journal already has this line, from the first time, so it is not what to wait for.
+    retry(lambda _: not first_rule(1001), 30)
     sql("UPDATE users SET max_servers = 2, vm_size = '16 65536 32' WHERE id = 2")
     wait("SELECT id FROM users WHERE os = '''", "2")
     sql("UPDATE users SET os = 'debian-13' WHERE id = 2") # no node has so much memory
@@ -218,5 +221,6 @@ pkgs.testers.runNixOSTest {
     print(provision.succeed("systemd-analyze security provision --no-pager | tail -1"))
     provision.succeed("systemctl restart provision && sleep 5 && systemctl is-active provision")
     assert sql("SELECT COUNT(*) FROM vms") == ["3"]
+    assert sql("SELECT os IS NULL FROM users WHERE id = 4") == ["1"], "an admin who is not a member is not offered a server"
   '';
 }
