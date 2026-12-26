@@ -182,6 +182,7 @@ class Test(unittest.TestCase):
         self.assertEqual(vm["tags"], "owner-bob.new")
         self.assertIn("import-from=proxmox-storage:import/debian-13.qcow2,", vm["config"]["virtio0"])
         self.assertIn(",cache=writeback,", vm["config"]["virtio0"])
+        self.assertNotIn("discard", vm["config"]["virtio0"])
         self.assertIn(f",{p.DISK_SPEED},", vm["config"]["virtio0"])
         self.assertIn("ip=10.40.20.2/24,gw=10.40.20.254,ip6=2a0c:b641:891:1:", vm["config"]["ipconfig0"])
         self.assertEqual(len(vm["ipset"]), 2)
@@ -236,7 +237,9 @@ class Test(unittest.TestCase):
         self.assertIn("ip=10.40.20.1/24", config["ipconfig0"])
         self.assertIn("import/debian-13.qcow2", config["virtio0"])
         self.assertEqual(config["cicustom"], p.VM["cicustom"])
-        self.assertTrue(config["virtio0"].endswith("discard=on,iops_rd=2000,mbps_rd=100,size=64G"), config["virtio0"])
+        # Its own speed is kept; the new disk has the cache and no longer the discard that the old one had.
+        self.assertTrue(config["virtio0"].endswith(",cache=writeback,iops_rd=2000,mbps_rd=100,size=64G"), config["virtio0"])
+        self.assertNotIn("discard", config["virtio0"])
         self.assertEqual((self.reinstalled, len(vm["rules"])), ([1000], len(p.RULES)))
 
     def do_links(self, *lines):
