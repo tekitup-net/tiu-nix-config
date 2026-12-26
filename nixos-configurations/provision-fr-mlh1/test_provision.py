@@ -117,7 +117,7 @@ class Test(unittest.TestCase):
             mock.patch.object(p, "panel", self.panel),
             mock.patch.object(p, "log", lambda *_: None),
             mock.patch.object(p, "JUST_SEIZED", {}),
-            mock.patch.object(p, "secret", {"pve_token": "t\n", "students": "Bob@epitech.eu\neve@epitech.eu\n"}.get),
+            mock.patch.object(p, "secret", {"pve_token": "t\n"}.get),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -587,6 +587,7 @@ class Test(unittest.TestCase):
             self.assertEqual(sum("not before tomorrow" in str(call) for call in log.call_args_list), 1, "told once")
             # The panel does not answer: those of before stay. Then one is taken out, and comes back without a new count.
             self.assertEqual(p.members(self.db, None), set(people[:-1]))
+            self.assertEqual(p.members(self.db, []), set(people[:-1]), "an empty list is a panel that lost its database")
             self.assertEqual(p.members(self.db, people[1:]), set(people[1:-1]))
             self.assertEqual(p.members(self.db, people), set(people[:-1]), "taking one away makes no room for another")
             # The day after, the last one gets in.
@@ -672,7 +673,7 @@ class Test(unittest.TestCase):
             if order == "refuse":
                 return told.append(words)
             if order == "students":
-                return ["eve@epitech.eu"]  # also in the list of students
+                return ["Bob@epitech.eu", "eve@epitech.eu"]
             answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
             if order == "wait":
                 states.append(words)

@@ -26,7 +26,7 @@ import urllib.request
 PVE_URL = os.environ.get("PVE_URL", "https://10.30.10.212:8006")  # HV-MUL-TIU-ISLAND, it answers for the whole cluster
 PANEL = os.environ.get("PANEL", "pve-panel@191.96.88.69")
 DATA = os.environ.get("DATA", "/var/lib/provision")  # infra.db
-SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key, students
+SECRETS = os.environ.get("CREDENTIALS_DIRECTORY", ".")  # pve_token, ssh_key
 INTERVAL = 30  # seconds, only while the panel does not answer
 
 # The certificate of a node is signed by the cluster and names its IP address. Python also wants
@@ -212,9 +212,9 @@ LATE = set()  # added in the panel, and told once that it is for another day
 
 def members(database, asked):
     """The list of members that the admins keep in the panel, MAX_ADDED new ones a day. Without an answer of the panel, asked is None."""
-    if asked is not None:
-        # A stolen panel can answer anything, and these words go into the tags and the names of Proxmox.
-        asked = {email for email in asked if re.fullmatch(r"[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,64}\.[a-z]{2,24}", email)}
+    # A stolen panel can answer anything, and these words go into the tags and the names of Proxmox.
+    asked = {email for email in asked or () if re.fullmatch(r"[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,64}\.[a-z]{2,24}", email)}
+    if asked:  # an empty list is a panel that lost its database, not a decision of an admin: those of before stay
         known = dict(database.execute("SELECT email, active FROM members"))
         with database:
             for email in sorted(asked):
@@ -675,20 +675,13 @@ def main(dry_run=False):
 
     def serve_everybody(state):
         try:
-            students = set(secret("students").lower().split())
             waiting = [line.lower().split() for line in panel("list")]
             changes = [line.lower().split() for line in panel("changes")]
+            asked = None if dry_run else [line.strip().lower() for line in panel("students")]
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell who is waiting: {error}")
-            waiting, changes, students = [], [], set()
-        if students:
-            try:
-                asked = None if dry_run else [line.strip().lower() for line in panel("students")]
-            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                log(f"cannot read the list of members of the panel: {error}")
-                asked = None  # those of before stay
-            # shortcut: the list of the secret still counts too, take it out once all its people are in the panel
-            students |= members(database, asked)
+            waiting, changes, asked = [], [], None
+        students = members(database, asked)  # the list that the admins keep in the panel, tab Members
         # First: a VM that an admin suspends is stopped before anything else is done.
         try:
             for vmid in panel("suspended"):

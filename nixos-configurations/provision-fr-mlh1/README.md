@@ -43,9 +43,9 @@ infra.db says whose VM it is. In Proxmox, a VM is named after its number, `vps-1
 `owner-first.last`: keep this tag, without it nothing changes this VM any more. The VMs made before 26 December 2026 keep
 their long name until they are reinstalled.
 
-The list of the students is encrypted, one address per line. Commit and push after a change:
-
-    sops secrets/provision-fr-mlh1/provision.yaml
+The list of the members is kept in the admin pages of the panel, tab "Members": paste many addresses at once, or
+"Approve" a person who signed in and is not in it. provision reads it, takes 200 new people a day at most, and keeps
+a copy in infra.db for the time the panel does not answer, or answers an empty list.
 
 - **Give more to a person:** in the admin pages of the panel, "Limits" of the person, "Quota". They choose the rest. The
   second VM is "address 2" in infra.db. The speed of the disk and of the network of a VM is

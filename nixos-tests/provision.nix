@@ -30,6 +30,7 @@ let
   database = pkgs.writeText "panel.sql" ''
     CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, os TEXT, ssh_keys TEXT, vm_size TEXT, max_servers INTEGER DEFAULT 1, is_admin INTEGER DEFAULT 0, deleting INTEGER DEFAULT 0);
     CREATE TABLE students (email TEXT PRIMARY KEY);
+    INSERT INTO students VALUES ('ada@epitech.eu'), ('bob@epitech.eu');
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER, resize TEXT, remove INTEGER NOT NULL DEFAULT 0, suspended INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE vm_links (asker INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, other INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
@@ -94,7 +95,6 @@ pkgs.testers.runNixOSTest {
           sops.secrets = {
             pve_token.path = pkgs.writeText "pve_token" "t";
             ssh_key.path = "${keys}/panel";
-            students.path = pkgs.writeText "students" "Ada@epitech.eu\nbob@epitech.eu\n";
           };
         };
       };
@@ -144,7 +144,7 @@ pkgs.testers.runNixOSTest {
     wait("SELECT email FROM users WHERE os = '''", "stranger@epitech.eu")
     assert "stranger@epitech.eu: in the list of members of the panel from now on" in provision.succeed("journalctl -u provision -o cat")
     # The admin takes them out of the list: the panel tells the stranger again.
-    sql("DELETE FROM students")
+    sql("DELETE FROM students WHERE email = 'stranger@epitech.eu'")
     wait("SELECT email FROM users WHERE os = 'refused'", "stranger@epitech.eu")
     assert "stranger@epitech.eu: no longer in the list of members of the panel" in provision.succeed("journalctl -u provision -o cat")
     assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal

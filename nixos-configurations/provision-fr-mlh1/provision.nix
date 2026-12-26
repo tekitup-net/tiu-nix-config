@@ -8,7 +8,6 @@ let
   secrets = [
     "pve_token"
     "ssh_key"
-    "students"
   ];
 in
 {
@@ -62,7 +61,7 @@ in
   };
   users.groups.provision = { };
 
-  # pve_token: "provision@pve!provision=...". students: one e-mail address per line.
+  # pve_token: "provision@pve!provision=...".
   sops.secrets = lib.genAttrs secrets (_: {
     sopsFile = ../../secrets/provision-fr-mlh1/provision.yaml;
     restartUnits = [ "provision.service" ];
