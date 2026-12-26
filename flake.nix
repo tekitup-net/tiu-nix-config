@@ -113,6 +113,7 @@
           panel-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           provision-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
           flow-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
+          gateway-fr-mlh1 = import ./disko-configurations/router-fr-mlh1.nix { };
         };
       };
     };

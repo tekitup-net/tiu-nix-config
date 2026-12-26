@@ -15,6 +15,7 @@ hosts=(
   web-fr-mlh1
   panel-fr-mlh1
   provision-fr-mlh1
+  gateway-fr-mlh1
 )
 
 ips=(
@@ -27,6 +28,7 @@ ips=(
   191.96.88.68
   191.96.88.69
   10.30.70.215
+  191.96.88.70
 )
 
 installables=()
