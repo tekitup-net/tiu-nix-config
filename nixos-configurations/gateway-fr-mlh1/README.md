@@ -1,7 +1,7 @@
 # gateway-fr-mlh1
 
 The gateway of the student websites. A server of a student only has a public IPv6 address. In the panel
-("Websites") its owner gives it a name: `NAME.tekitup.fr` leads here over IPv4 and IPv6 (`*.tekitup.fr`, at
+("Websites") its owner gives it a name: `NAME.app.tekitup.fr` leads here over IPv4 and IPv6 (`*.app.tekitup.fr`, at
 Cloudflare, "DNS only"), and nginx sends ports 80 and 443 on to the IPv6 address of the server.
 
 - Port 80: by the name asked. The server gets the address of the visitor in `X-Forwarded-For`.

@@ -50,7 +50,7 @@ in
       ADMIN_PUBLIC_URL = "https://admin.${url}"; # passkeys are tied to this name
       ADMIN_REQUIRE_2FA = "true"; # whoever made the account of the admin
       # Websites: a name under this domain for a server. gateway-fr-mlh1 follows the names, and only it reads their list.
-      SITES_DOMAIN = "tekitup.fr";
+      SITES_DOMAIN = "app.tekitup.fr"; # not tekitup.fr itself: its direct names stay ours
       SITES_GATEWAY = "2a0c:b641:891:205::2";
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.

@@ -1,4 +1,4 @@
-# The gateway of the student websites: NAME.tekitup.fr leads here, over IPv4 and IPv6, and ports 80 and 443 go on
+# The gateway of the student websites: NAME.app.tekitup.fr leads here, over IPv4 and IPv6, and ports 80 and 443 go on
 # to the IPv6 address of the server that has the name in the panel ("Websites"). HTTPS is not opened: the
 # certificate is on the server of the student, and a certificate of Let's Encrypt is asked through here like anywhere.
 { pkgs, ... }:
@@ -81,7 +81,7 @@ in
     wants = [ "network-online.target" ];
     environment = {
       LIST = "https://panel.tekitup.net/api/gateway/sites";
-      DOMAIN = "tekitup.fr";
+      DOMAIN = "app.tekitup.fr";
       PREFIX = "2a0c:b641:891:1::/64"; # the servers of the students
     };
     serviceConfig = {
