@@ -49,6 +49,9 @@ in
       PANEL_PUBLIC_URL = "https://${url}";
       ADMIN_PUBLIC_URL = "https://admin.${url}"; # passkeys are tied to this name
       ADMIN_REQUIRE_2FA = "true"; # whoever made the account of the admin
+      # Websites: a name under this domain for a server. gateway-fr-mlh1 follows the names, and only it reads their list.
+      SITES_DOMAIN = "tekitup.fr";
+      SITES_GATEWAY = "2a0c:b641:891:205::2";
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
       PVE_URL = "https://10.30.10.212:8006"; # HV-MUL-TIU-ISLAND, it answers for the whole cluster
