@@ -67,7 +67,8 @@ VM = {
     "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
 }
 DISK = 32  # GB
-DISK_SPEED = "mbps_rd=50,mbps_wr=50,iops_rd=1000,iops_wr=1000,iops_rd_max=2000,iops_wr_max=2000"
+# Reads that jump around move the heads of the disks of the NAS, which all share: they keep the lower limit.
+DISK_SPEED = "mbps_rd=100,mbps_wr=100,iops_rd=1000,iops_wr=2000,iops_rd_max=2000,iops_wr_max=4000"
 MAX_SERVERS = 5  # for one person
 MAX_EXTRA = 60  # VMs that are not the first one of a person, for everybody: each one keeps an address for good
 MAX_MEMORY = 380  # GB used on all the nodes, then only first VMs: two nodes must be able to run everything during an update

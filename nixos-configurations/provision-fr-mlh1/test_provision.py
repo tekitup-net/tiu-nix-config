@@ -182,6 +182,7 @@ class Test(unittest.TestCase):
         self.assertEqual(vm["tags"], "owner-bob.new")
         self.assertIn("import-from=proxmox-storage:import/debian-13.qcow2,", vm["config"]["virtio0"])
         self.assertIn(",cache=writeback,", vm["config"]["virtio0"])
+        self.assertIn(f",{p.DISK_SPEED},", vm["config"]["virtio0"])
         self.assertIn("ip=10.40.20.2/24,gw=10.40.20.254,ip6=2a0c:b641:891:1:", vm["config"]["ipconfig0"])
         self.assertEqual(len(vm["ipset"]), 2)
         self.assertEqual([r["action"] for r in vm["rules"]], ["DROP", "student-isolation", "ACCEPT"])
