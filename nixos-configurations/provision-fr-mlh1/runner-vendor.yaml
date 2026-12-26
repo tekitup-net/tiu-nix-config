@@ -1,0 +1,12 @@
+#cloud-config
+# The first start of the VM of a CI runner. The same for all, no secret in it: copied by hand to the snippets of
+# proxmox-storage, like student-vendor.yaml. Nobody signs in to this VM: no key, no console session.
+# What it installs is in the panel, web/customer/runner-setup.sh of our fork: a push changes it, not this file.
+# The panel knows the VM by its IPv6 address, so both requests go over IPv6.
+packages:
+  - qemu-guest-agent # Proxmox waits for it to shut a VM down
+  - curl
+  - ca-certificates
+runcmd:
+  # The whole script before it runs: a download cut in the middle must not run half of it.
+  - [sh, -c, "curl -fsS6 -m 60 --retry 10 --retry-delay 6 --retry-all-errors -o /run/runner-setup.sh https://panel.tekitup.net/runner-setup.sh && PANEL=https://panel.tekitup.net sh /run/runner-setup.sh"]

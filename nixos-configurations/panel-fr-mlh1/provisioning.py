@@ -5,6 +5,7 @@ What each column means is written in one place: "how a request travels", in src/
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import sqlite3
@@ -25,6 +26,8 @@ CHANGES = "SELECT email, vmid, CASE WHEN remove THEN 'delete' ELSE resize END FR
 LINKS = "SELECT asker, other, open FROM vm_links WHERE accepted ORDER BY asker, other"
 # The VMs that an admin suspended: provision-fr-mlh1 stops them and gives them the tag "seizure".
 SUSPENDED = "SELECT vmid FROM vms WHERE suspended ORDER BY vmid"
+# The CI runners to make and to delete, "id email asked" or "id email deleting": see src/routes/runners.js of our fork.
+RUNNERS = "SELECT runners.id, email, state FROM runners JOIN users ON users.id = user_id WHERE state IN ('asked', 'deleting') ORDER BY runners.id"
 # The list of members that the admins keep in the panel: provision-fr-mlh1 makes servers for these people only.
 STUDENTS = "SELECT email FROM students ORDER BY email"
 
@@ -93,7 +96,7 @@ elif len(words) in (1, 2) and words[0] == "wait":
     # Answers when the state is no longer the one given, after 25 s at most.
     end = time.monotonic() + 25
     while True:
-        rows = [database.execute(query).fetchall() for query in (USERS, REINSTALLS, CHANGES, LINKS, SUSPENDED, STUDENTS)]
+        rows = [database.execute(query).fetchall() for query in (USERS, REINSTALLS, CHANGES, LINKS, SUSPENDED, STUDENTS, RUNNERS)]
         state = hashlib.sha256(repr(rows).encode()).hexdigest()
         if words[1:] != [state] or time.monotonic() > end:
             break
@@ -102,6 +105,22 @@ elif len(words) in (1, 2) and words[0] == "wait":
 elif words == ["students"]:
     for row in database.execute(STUDENTS):
         print(*row)
+elif words == ["runners"]:
+    for row in database.execute(RUNNERS):
+        print(*row)
+elif len(words) == 4 and words[0] == "runner-made" and words[1].isdecimal() and words[2].isdecimal():
+    # The VM exists and starts. Its address as the panel writes the one of who asks: it gives the token to this address only.
+    address = ipaddress.ip_address(words[3]).compressed
+    # Not one that was deleted meanwhile: the next round deletes its VM.
+    database.execute(
+        "UPDATE runners SET vmid = ?, address = ?, state = 'starting', created_at = CURRENT_TIMESTAMP WHERE id = ? AND state = 'asked'",
+        (int(words[2]), address, int(words[1])),
+    )
+elif len(words) > 2 and words[0] == "runner-failed" and words[1].isdecimal():
+    # No VM was made, and the person reads why.
+    database.execute("UPDATE runners SET state = 'failed', error = ?, token = NULL WHERE id = ? AND state = 'asked'", (" ".join(words[2:]), int(words[1])))
+elif len(words) == 2 and words[0] == "runner-deleted" and words[1].isdecimal():
+    database.execute("DELETE FROM runners WHERE id = ? AND state = 'deleting'", (int(words[1]),))
 elif words == ["suspended"]:
     for row in database.execute(SUSPENDED):
         print(*row)
@@ -111,4 +130,4 @@ elif words == ["links"]:
 elif len(words) == 3 and words[0] == "linked" and words[1].isdecimal() and words[2].isdecimal():
     database.execute("UPDATE vm_links SET open = 1 WHERE accepted AND asker = ? AND other = ?", (int(words[1]), int(words[2])))
 else:
-    sys.exit("refused: list, students, offer EMAIL, refuse EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, linked VMID VMID, suspended, or wait STATE")
+    sys.exit("refused: list, students, runners, runner-made ID VMID ADDRESS, runner-failed ID WHY, runner-deleted ID, offer EMAIL, refuse EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, linked VMID VMID, suspended, or wait STATE")

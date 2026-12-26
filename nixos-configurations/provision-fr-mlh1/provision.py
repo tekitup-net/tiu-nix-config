@@ -79,6 +79,10 @@ MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel
 MAX_LINKS = 30
 MAX_ADDED = 200  # new people a day in the list of members of the panel: enough for a new school year, and a stolen panel cannot add without end
 MAX_SEIZED = 5  # VMs with the tag seizure at once, however they got it: a stolen panel must not stop the VMs of all the students
+MAX_RUNNERS = 30  # VMs of CI runners at once, for everybody: 4 GB each, and a stolen panel must not ask for more
+# A CI runner: no key and no console, nobody signs in. Its first start asks the panel what to run, see runner-vendor.yaml.
+RUNNER = {"cores": 2, "memory": 4096, "cicustom": f"vendor={STORAGE}:snippets/runner-vendor.yaml", "tags": ["runner"]}
+RUNNER_DISK = 30  # GB
 MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
 # The group of the datacenter that keeps a student away from the others and from our networks,
@@ -499,25 +503,72 @@ def erase(guest):
     pve("DELETE", path)
 
 
+def remove(database, email, guest):
+    """Erase a VM for good. False: Proxmox still lists it, and the next round looks again."""
+    vmid = guest["vmid"]
+    check_erased(database)
+    with database:
+        # Counted with the reinstallations, before: a failure must not hide it.
+        database.execute("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, 'deleted', 'told')", (vmid,))
+    log(f"{email}: deleting VM {vmid}")
+    erase(guest)
+    # The list of Proxmox is late: told too early, the panel would give them the VM just deleted.
+    for _ in range(15):
+        time.sleep(2)
+        if vmid not in get_guests():
+            return True
+    return False
+
+
 def delete(database, email, vmid):
     """Delete the VM of a student. Its number and its addresses stay theirs, for their next one."""
     _, _, guest = theirs(database, email, vmid)
-    if guest:
-        check_erased(database)
-        with database:
-            # Counted with the reinstallations, before: a failure must not hide it.
-            database.execute("INSERT INTO reinstalls (vmid, kept, state) VALUES (?, 'deleted', 'told')", (vmid,))
-        log(f"{email}: deleting VM {vmid}")
-        erase(guest)
-        # The list of Proxmox is late: told too early, the panel would give them the VM just deleted.
-        for _ in range(15):
-            time.sleep(2)
-            if vmid not in get_guests():
-                break
-        else:
-            return
+    if guest and not remove(database, email, guest):
+        return
     panel("deleted", vmid)
     log(f"{email}: VM {vmid} is deleted")
+
+
+def runner(database, number, email, state):
+    """Make or delete the VM of a CI runner. The panel knows it by its number, and the VM asks the panel what to run."""
+    who = f"runner-{number}"  # its name in infra.db. In Proxmox it is a VM of this person, with the tag "runner"
+    row, guests = find(database, who), get_guests()
+    if state == "deleting":
+        guest = guests.get(row[0]) if row else None
+        if row and not guest:
+            # The list of Proxmox is late and may miss a VM just made. This fails while the number is taken.
+            pve("GET", "/cluster/nextid", vmid=row[0])
+        if guest:
+            if guest.get("pool") != POOL or "runner" not in tags_of(guest):
+                raise Refused(f"VM {row[0]}, {guest['name']}, is not a runner of the pool: it is not deleted")
+            check_owner(guest, email)
+            if not remove(database, email, guest):
+                return
+        with database:  # unlike the server of a person, its addresses go to the next one
+            database.execute("DELETE FROM assignments WHERE user_id = ?", (user_id(who),))
+        panel("runner-deleted", number)
+        log(f"{email}: runner {number} is deleted")
+        return
+    if row is None or row[0] not in guests:
+        try:
+            [live] = database.execute("SELECT COUNT(*) FROM assignments WHERE user_id LIKE 'runner-%'").fetchone()
+            if row is None and live >= MAX_RUNNERS:
+                raise Full(f"already {live} runners")
+            node = freest_node(RUNNER["memory"], extra=True)  # the servers come first
+            row = row or reserve(database, who, node, guests)
+        except Full as error:
+            panel("runner-failed", number, "All our runners are in use. Delete this one and try again later.")
+            log(f"{email}: no runner {number}, {error}")
+            return
+        check_isolation()
+        guests[row[0]] = create(email, "debian-13", *row, node, **RUNNER)
+    vmid, *addresses = row
+    check_owner(guests[vmid], email)
+    guest = mark(guests[vmid], email, RUNNER["tags"])
+    if UNFINISHED in tags_of(guest) and SEIZED not in tags_of(guest):
+        finish(guest, addresses, RUNNER_DISK)
+    panel("runner-made", number, vmid, addresses[1])  # its IPv6 address: how the panel knows who asks
+    log(f"{email}: runner {number} is VM {vmid}")
 
 
 def resize(database, email, vmid, *size):
@@ -714,6 +765,15 @@ def main(dry_run=False):
                 attempt(f"{email}, deletion of {vmid}", delete, database, email, int(vmid))
             else:
                 attempt(f"{email}, size of {vmid}", resize, database, email, int(vmid), *change)
+        # The CI runners, after the servers: they take what memory is left.
+        try:
+            for number, email, what in [] if dry_run else [line.lower().split() for line in panel("runners")]:
+                if what == "asked" and email not in students:
+                    attempt(f"runner {number}", panel, "runner-failed", int(number), "Your account is not on our list of members.")
+                else:
+                    attempt(f"runner {number}", runner, database, int(number), email, what)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            log(f"cannot tell which runners to make: {error}")
         # After the reinstallations, which empty the firewall of a VM.
         try:
             for name, work, its_words in links(database, panel("links"), dry_run):

@@ -6,6 +6,7 @@ public SSH keys if they want, and creates their VM with it.
 
 - `provision.py`: the whole service. What a VM is made of is at the top.
 - `student-vendor.yaml`: what cloud-init does in each new VM. Copy it to the snippets of `proxmox-storage`.
+- `runner-vendor.yaml`: the same for the VM of a CI runner. Copy it there too. See *CI runners* below.
 - `update-images.sh`: downloads the systems. Run it on a node of Proxmox each month: a new VM does not upgrade
   its packages at its first start (`ciupgrade`), so it only has the fixes that its image has.
 - `nixos-image.nix`: builds the NixOS image, which nobody publishes. `student-nixos.nix` is the
@@ -36,6 +37,23 @@ A failure is tried again after 1, 2, 4... up to 60 minutes. A VM that is not fin
 
     journalctl -fu provision             # what it does
     python3 -m unittest                  # tests, with a fake Proxmox
+
+## CI runners
+
+In the panel, under "CI runners", a member gives the address and the registration token of their project on GitHub,
+GitLab, Forgejo or Gitea. This service makes a VM for this runner alone: Debian 13, 2 cores, 4 GB, 30 GB, the tag
+`runner` and the tag of its owner, the same firewall as a server. Nobody signs in to it: it has no key and no
+console session. A job runs any code, as root with Docker, so a runner is never shared between two people.
+
+At its first start the VM downloads `runner-setup.sh` from the panel and asks it what to run. The panel knows the VM by
+its IPv6 address, which the firewall of Proxmox does not let another VM take, and gives the token to this address only,
+until the runner says that it is online or that it failed. So the token never goes through Proxmox, and this service
+never sees it. The script is in our fork of the panel (`web/customer/runner-setup.sh`): a push changes it.
+
+A runner is not a server: it does not count in the quota, and each person has a number of runners that an admin sets
+under "Limits" (0 at first: the service is closed for a person until an admin opens it). Here: at most 30 runner VMs at once (`MAX_RUNNERS`), none above 380 GB of memory used
+(`MAX_MEMORY`), and a deleted runner counts in `MAX_ERASED`. Its number and its addresses go to the next VM: in
+`infra.db` its name is `runner-N`, the number that the panel gave it, and the line is deleted with the VM.
 
 ## What an admin does by hand
 

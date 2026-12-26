@@ -34,6 +34,7 @@ let
     CREATE TABLE vms (vmid INTEGER PRIMARY KEY, user_id INTEGER, reinstall TEXT, ostype TEXT, setup INTEGER, resize TEXT, remove INTEGER NOT NULL DEFAULT 0, suspended INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE vm_links (asker INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, other INTEGER REFERENCES vms(vmid) ON DELETE CASCADE, accepted INTEGER DEFAULT 0, open INTEGER DEFAULT 0);
     CREATE TABLE audit_log (vmid INTEGER, action TEXT, detail TEXT);
+    CREATE TABLE runners (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, forge TEXT, url TEXT, token TEXT, vmid INTEGER, address TEXT, state TEXT DEFAULT 'asked', error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     INSERT INTO users (email) VALUES ('ada@epitech.eu'), ('bob@epitech.eu'), ('stranger@epitech.eu');
     -- Bob is an admin too, and has servers like the others. An admin who is not a member is never offered one.
     UPDATE users SET is_admin = 1 WHERE id = 2;
@@ -210,6 +211,18 @@ pkgs.testers.runNixOSTest {
     outside.succeed("sleep 5")
     sql("UPDATE users SET max_servers = 3 WHERE id = 2")
     outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT LENGTH(os) FROM users WHERE id = 2")" = 0 ]', timeout=6)
+
+    # A CI runner is a VM of its own, which the panel knows by its IPv6 address. Deleted, nothing is left of it.
+    sql("INSERT INTO runners (user_id, forge, url, token) VALUES (2, 'github', 'https://github.com/bob/project', 'token'), (3, 'github', 'https://github.com/x/y', 'token')")
+    wait("SELECT state, error, token IS NULL FROM runners WHERE id = 2", "failed|Your account is not on our list of members.|1")
+    wait("SELECT state, token, address LIKE '2a0c:b641:891:1:%' FROM runners WHERE id = 1", "starting|token|1")
+    [runner] = sql("SELECT vmid FROM runners WHERE id = 1")
+    made = outside.succeed(f"curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{runner}/config")
+    assert "runner-vendor.yaml" in made and "owner-bob;runner" in made and "sshkeys" not in made, made
+    sql("UPDATE runners SET state = 'deleting' WHERE id = 1")
+    wait("SELECT COUNT(*) FROM runners WHERE id = 1", "0")
+    outside.fail(f"curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{runner}/config")
+    assert sql("SELECT COUNT(*) FROM vms") == ["3"], "a runner is not one of their servers"
 
     # An admin suspends a VM in the panel: it is stopped and gets its tag in seconds.
     sql("UPDATE vms SET suspended = 1 WHERE vmid = 1001")

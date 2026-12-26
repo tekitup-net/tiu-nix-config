@@ -32,6 +32,8 @@ class Proxmox(BaseHTTPRequestHandler):
             data = s.nodes
         elif path == "/cluster/firewall/groups/student-isolation":
             data = s.group
+        elif path == "/cluster/nextid":
+            code = 400 if int(q["vmid"]) in s.vms else 200
         elif path == "/cluster/resources":
             data = [{k: v for k, v in vm.items() if k not in ("rules", "ipset", "config", "options")} for vm in s.vms.values()]
             # Like the real one, the list is late: it shows what was there at the first call.
@@ -145,7 +147,7 @@ class Test(unittest.TestCase):
             self.reinstalled += words
         elif order == "linked":
             self.linked.append(words)
-        elif order in ("full", "resized", "deleted"):
+        elif order in ("full", "resized", "deleted", "runner-made", "runner-failed", "runner-deleted"):
             self.told.append((order, *words))
         else:
             self.assigned[words[1]] = words[0]
@@ -506,6 +508,59 @@ class Test(unittest.TestCase):
         self.assertEqual((self.assigned[ada], p.find(self.db, ada)), (1000, before))
         self.assertIn(f"ip6={before[2]}/64", self.s.vms[1000]["config"]["ipconfig0"])
 
+    def test_a_ci_runner_is_a_vm_of_its_own_and_leaves_nothing_behind(self):
+        bob = "bob.new@epitech.eu"
+        self.later(p.runner, 7, bob, "asked")
+        vm = self.s.vms[1001]
+        [(order, number, vmid, address)] = self.told
+        self.assertEqual((order, number, vmid), ("runner-made", 7, 1001))
+        self.assertIn(f"ip6={address}/64", vm["config"]["ipconfig0"], "the panel knows the VM by this address")
+        self.assertEqual((vm["status"], vm["tags"], len(vm["rules"])), ("running", "owner-bob.new;runner", len(p.RULES)))
+        self.assertEqual([vm["config"][key] for key in ("cores", "memory", "cicustom")], ["2", "4096", "vendor=proxmox-storage:snippets/runner-vendor.yaml"])
+        self.assertIn("import/debian-13.qcow2", vm["config"]["virtio0"])
+        self.assertIn("size=30G", vm["config"]["virtio0"])
+        self.assertNotIn("sshkeys", vm["config"], "nobody signs in")
+        # It is not one of their servers: their first server is still their first.
+        self.later(p.serve, bob, "debian-13")
+        self.assertEqual((self.assigned[bob], p.find(self.db, bob)[0], p.find(self.db, "bob.new@epitech.eu 2")), (1003, 1003, None))
+        # Asked twice, after a failure of the panel: the same VM.
+        self.later(p.runner, 7, bob, "asked")
+        self.assertEqual((sorted(self.s.vms), self.told[1:]), ([1000, 1001, 1002, 1003], [("runner-made", 7, 1001, address)]))
+
+        # Not the runner of another person, not a VM without the tag, and the late list hides no VM.
+        with self.assertRaises(p.Refused):
+            self.later(p.runner, 7, "eve@epitech.eu", "deleting")
+        vm["tags"] = "owner-bob.new"
+        with self.assertRaises(p.Refused):
+            self.later(p.runner, 7, bob, "deleting")
+        vm["tags"] = "owner-bob.new;runner"
+        self.s.late = [g for g in (self.s.late or []) if g["vmid"] != 1001]
+        with self.assertRaises(OSError):
+            p.runner(self.db, 7, bob, "deleting")
+        self.assertIn(1001, self.s.vms)
+        self.told.clear()
+        with mock.patch.object(p.time, "sleep", lambda _: setattr(self.s, "late", None)):
+            self.later(p.runner, 7, bob, "deleting")
+        self.assertEqual((sorted(self.s.vms), self.told, p.find(self.db, "runner-7")), ([1000, 1002, 1003], [("runner-deleted", 7)], None))
+        # Deleted before it was made, and the next one gets the address that came back.
+        self.later(p.runner, 8, bob, "deleting")
+        self.later(p.runner, 9, bob, "asked")
+        self.assertEqual(self.told[1:], [("runner-deleted", 8), ("runner-made", 9, 1004, p.find(self.db, "runner-9")[2])])
+        self.assertEqual(p.find(self.db, "runner-9")[1], "10.40.20.2", "the IPv4 address of the deleted runner")
+
+    def test_not_too_many_ci_runners_and_servers_first(self):
+        with mock.patch.object(p, "MAX_RUNNERS", 1):
+            self.later(p.runner, 1, "bob.new@epitech.eu", "asked")
+            self.later(p.runner, 2, "eve@epitech.eu", "asked")
+        self.assertEqual([told[:2] for told in self.told], [("runner-made", 1), ("runner-failed", 2)])
+        self.assertEqual(sorted(self.s.vms), [1000, 1001, 1002])
+        with mock.patch.object(p, "MAX_MEMORY", 16):  # the nodes use 16 GB
+            self.later(p.runner, 3, "eve@epitech.eu", "asked")
+        self.assertEqual((self.told[2][:2], sorted(self.s.vms)), (("runner-failed", 3), [1000, 1001, 1002]))
+        with mock.patch.object(p, "check_erased", side_effect=p.Refused("too many in a day")), self.assertRaises(p.Refused):
+            self.later(p.runner, 1, "bob.new@epitech.eu", "deleting")
+        self.assertIn(1001, self.s.vms)
+
     def test_the_late_list_of_proxmox_is_not_believed(self):
         self.big_old_vm()
         self.later(p.reinstall, "ada.old@epitech.eu", "debian-13", 1000)
@@ -668,13 +723,18 @@ class Test(unittest.TestCase):
         suspended, seized = iter([["1004"], OSError("panel is down"), ["x"]]), []
 
         told = []
+        # One of a member, one of a stranger, a deletion of a stranger; then the panel is down; then words that are no runner.
+        runners = iter([["3 Bob@epitech.eu asked", "4 stranger@epitech.eu asked", "5 stranger@epitech.eu deleting"], OSError("panel is down"), ["x"]])
+        made, failed = [], []
 
         def panel(order, *words):
             if order == "refuse":
                 return told.append(words)
             if order == "students":
                 return ["Bob@epitech.eu", "eve@epitech.eu"]
-            answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
+            if order == "runner-failed":
+                return failed.append(words)
+            answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended, "runners": runners}[order])
             if order == "wait":
                 states.append(words)
             if isinstance(answer, BaseException):
@@ -689,7 +749,7 @@ class Test(unittest.TestCase):
         def change(_, *words):
             changed.append(words)
 
-        with mock.patch.multiple(p, serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, seize=lambda vmid, _: seized.append(vmid), open_database=lambda _: self.db), mock.patch.object(
+        with mock.patch.multiple(p, runner=lambda _, *words: made.append(words), serve=serve, reinstall=reinstall, delete=change, resize=change, link=link, panel=panel, seize=lambda vmid, _: seized.append(vmid), open_database=lambda _: self.db), mock.patch.object(
             p.time, "sleep"
         ) as sleep:
             with self.assertRaises(KeyboardInterrupt):
@@ -700,6 +760,8 @@ class Test(unittest.TestCase):
         self.assertEqual(changed, [("bob@epitech.eu", 1005), ("eve@epitech.eu", 1007, "2", "4096", "32")])
         self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])
         self.assertEqual(seized, [1004])
+        self.assertEqual(made, [(3, "bob@epitech.eu", "asked"), (5, "stranger@epitech.eu", "deleting")])
+        self.assertEqual(failed, [(4, "Your account is not on our list of members.")])
 
     def test_an_empty_database_stops_the_service(self):
         with mock.patch.object(p, "DATA", self.enterContext(tempfile.TemporaryDirectory())):
