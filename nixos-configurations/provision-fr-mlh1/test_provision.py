@@ -648,7 +648,11 @@ class Test(unittest.TestCase):
         # One VM to suspend, then the panel is down, then something that is not a VM.
         suspended, seized = iter([["1004"], OSError("panel is down"), ["x"]]), []
 
+        told = []
+
         def panel(order, *words):
+            if order == "refuse":
+                return told.append(words)
             answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
             if order == "wait":
                 states.append(words)
@@ -670,6 +674,7 @@ class Test(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 p.main()
         self.assertEqual((states, sleep.call_count), ([(), ("a",), ("a",)], 1))
+        self.assertEqual(told, [("stranger@epitech.eu",)], "the panel tells who is not in the list")
         self.assertEqual(served, ["bob@epitech.eu", ("eve@epitech.eu", "debian-13", 1007)])
         self.assertEqual(changed, [("bob@epitech.eu", 1005), ("eve@epitech.eu", 1007, "2", "4096", "32")])
         self.assertEqual(linked, [(1002, 1003, True), (1000, 1001, False)])

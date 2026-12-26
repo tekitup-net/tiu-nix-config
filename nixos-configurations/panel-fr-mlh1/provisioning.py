@@ -27,13 +27,16 @@ SUSPENDED = "SELECT vmid FROM vms WHERE suspended ORDER BY vmid"
 if words == ["list"]:
     # Fails until the panel has started once with the quotas: before that, "os" can be the system of a VM that exists.
     database.execute("SELECT resize FROM vms LIMIT 1")
-    # The system: "-" before the offer, "?" before the choice.
+    # The system: "-" before the offer, "?" before the choice, "!" once told that they are not in the list.
     for email, system in database.execute(USERS):
-        print(email, "-" if system is None else "?" if system in ("", "full") else system)
+        print(email, "-" if system is None else "?" if system in ("", "full") else "!" if system == "refused" else system)
     for row in database.execute(REINSTALLS):
         print(*row)
 elif len(words) == 2 and words[0] == "offer":
-    database.execute(f"UPDATE users SET os = '' WHERE email = ? AND os IS NULL AND {WAITING}", (words[1],))
+    database.execute(f"UPDATE users SET os = '' WHERE email = ? AND (os IS NULL OR os = 'refused') AND {WAITING}", (words[1],))
+elif len(words) == 2 and words[0] == "refuse":
+    # Not in the list of students: the panel tells them, where it would let them wait for a server.
+    database.execute(f"UPDATE users SET os = 'refused' WHERE email = ? AND {WAITING}", (words[1],))
 elif len(words) == 2 and words[0] == "keys":
     for (keys,) in database.execute("SELECT ssh_keys FROM users WHERE email = ? AND ssh_keys != ''", (words[1],)):
         print(keys)
@@ -101,4 +104,4 @@ elif words == ["links"]:
 elif len(words) == 3 and words[0] == "linked" and words[1].isdecimal() and words[2].isdecimal():
     database.execute("UPDATE vm_links SET open = 1 WHERE accepted AND asker = ? AND other = ?", (int(words[1]), int(words[2])))
 else:
-    sys.exit("refused: list, offer EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, linked VMID VMID, suspended, or wait STATE")
+    sys.exit("refused: list, offer EMAIL, refuse EMAIL, keys EMAIL, size EMAIL, servers EMAIL, assign VMID EMAIL, reinstalled VMID, changes, resized VMID, deleted VMID, full EMAIL|VMID, links, linked VMID VMID, suspended, or wait STATE")

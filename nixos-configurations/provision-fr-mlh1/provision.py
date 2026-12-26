@@ -663,8 +663,12 @@ def main(dry_run=False):
                 if email not in refused:
                     log(f"{email}: not in the list of students, no VM")
                 refused.add(email)
+                if system != "!" and not dry_run:
+                    attempt(email, panel, "refuse", email)  # the panel tells them, where it would let them wait
                 continue
             refused.discard(email)
+            if system == "!":
+                system = "-"  # in the list since: they get the offer
             if vmid:
                 attempt(email, reinstall, database, email, system, int(vmid[0]), dry_run)
             else:

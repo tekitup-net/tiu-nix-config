@@ -136,6 +136,8 @@ pkgs.testers.runNixOSTest {
     assert sql("SELECT COUNT(*) FROM vms WHERE setup > strftime('%s', 'now') - 60") == ["2"]
     journal = provision.succeed("journalctl -u provision -o cat")
     assert "stranger@epitech.eu: not in the list of students" in journal and "failed" not in journal, journal
+    # The panel tells the stranger, where it would let them wait for a server.
+    assert sql("SELECT email FROM users WHERE os = 'refused'") == ["stranger@epitech.eu"]
     assert "erasing VM 1000" in journal and "creating VM 1000 with almalinux-10" in journal and "creating VM 1001 with debian-13" in journal, journal
 
     # Bob's VM has the size chosen in the panel, Ada's keeps its own.
