@@ -578,6 +578,21 @@ class Test(unittest.TestCase):
         recent = "SELECT COUNT(*) FROM reinstalls WHERE started_at > datetime('now', '-1 minute')"
         self.assertEqual((self.reinstalled, self.db.execute(recent).fetchone()), ([1000], (1,)))
 
+    def test_the_list_of_members_of_the_panel_takes_so_many_new_people_a_day(self):
+        people = [f"new{n:03}@epitech.eu" for n in range(p.MAX_ADDED + 1)]
+        with mock.patch.object(p, "log") as log:
+            # A stolen panel can answer anything: what is not an address is left out.
+            self.assertEqual(p.members(self.db, [*people, "x y@epitech.eu", "owner;seizure", "a@b", ""]), set(people[:-1]))
+            self.assertEqual(p.members(self.db, people), set(people[:-1]), "the last one waits for tomorrow")
+            self.assertEqual(sum("not before tomorrow" in str(call) for call in log.call_args_list), 1, "told once")
+            # The panel does not answer: those of before stay. Then one is taken out, and comes back without a new count.
+            self.assertEqual(p.members(self.db, None), set(people[:-1]))
+            self.assertEqual(p.members(self.db, people[1:]), set(people[1:-1]))
+            self.assertEqual(p.members(self.db, people), set(people[:-1]), "taking one away makes no room for another")
+            # The day after, the last one gets in.
+            self.db.execute("UPDATE members SET at = datetime('now', '-2 days')")
+            self.assertEqual(p.members(self.db, people), set(people))
+
     def test_nothing_the_panel_answers_stops_the_service(self):
         rounds = iter([["one-word"], KeyboardInterrupt()])
 
@@ -656,6 +671,8 @@ class Test(unittest.TestCase):
         def panel(order, *words):
             if order == "refuse":
                 return told.append(words)
+            if order == "students":
+                return ["eve@epitech.eu"]  # also in the list of students
             answer = next({"list": rounds, "changes": changes, "links": wanted, "wait": waits, "suspended": suspended}[order])
             if order == "wait":
                 states.append(words)

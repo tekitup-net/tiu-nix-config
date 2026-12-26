@@ -77,6 +77,7 @@ DISK_STEP = 50  # GB: Proxmox stops a resize after 10 seconds, and 400 GB at onc
 MAX_SIZE = {"cores": 16, "memory": 65536, "disk": 500}  # MB, GB: a stolen panel must not ask for a whole node
 # Pairs of VMs of two different people that may talk to each other: a stolen panel must not undo the isolation of all the students.
 MAX_LINKS = 30
+MAX_ADDED = 200  # new people a day in the list of members of the panel: enough for a new school year, and a stolen panel cannot add without end
 MAX_SEIZED = 5  # VMs with the tag seizure at once, however they got it: a stolen panel must not stop the VMs of all the students
 MAX_ERASED = 20  # VMs a day, reinstalled or deleted, for everybody: a stolen panel must not erase all of them
 FIREWALL = {"enable": 1, "macfilter": 1, "ipfilter": 1, "ndp": 1, "dhcp": 1, "radv": 0, "policy_in": "DROP", "policy_out": "ACCEPT"}
@@ -201,7 +202,36 @@ def open_database(path):
     )
     # The pairs that the firewall lets through now, smaller number first.
     database.execute("CREATE TABLE IF NOT EXISTS links (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))")
+    # The list of members of the panel, as it was last read. One who is taken out stays here, and counts for its day.
+    database.execute("CREATE TABLE IF NOT EXISTS members (email TEXT PRIMARY KEY, at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, active INTEGER NOT NULL DEFAULT 1)")
     return database
+
+
+LATE = set()  # added in the panel, and told once that it is for another day
+
+
+def members(database, asked):
+    """The list of members that the admins keep in the panel, MAX_ADDED new ones a day. Without an answer of the panel, asked is None."""
+    if asked is not None:
+        # A stolen panel can answer anything, and these words go into the tags and the names of Proxmox.
+        asked = {email for email in asked if re.fullmatch(r"[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,64}\.[a-z]{2,24}", email)}
+        known = dict(database.execute("SELECT email, active FROM members"))
+        with database:
+            for email in sorted(asked):
+                if known.get(email):
+                    continue
+                today = database.execute("SELECT COUNT(*) FROM members WHERE at > datetime('now', '-1 day')").fetchone()[0]
+                if email not in known and today >= MAX_ADDED:
+                    if email not in LATE:
+                        log(f"{email}: in the list of the panel, but already {MAX_ADDED} new people in a day: not before tomorrow")
+                    LATE.add(email)
+                    continue
+                database.execute("INSERT INTO members (email) VALUES (?) ON CONFLICT (email) DO UPDATE SET active = 1", (email,))
+                log(f"{email}: in the list of members of the panel from now on")
+            for email in sorted(email for email, active in known.items() if active and email not in asked):
+                database.execute("UPDATE members SET active = 0 WHERE email = ?", (email,))
+                log(f"{email}: no longer in the list of members of the panel")
+    return {email for (email,) in database.execute("SELECT email FROM members WHERE active")}
 
 
 def find(database, who):
@@ -651,6 +681,14 @@ def main(dry_run=False):
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell who is waiting: {error}")
             waiting, changes, students = [], [], set()
+        if students:
+            try:
+                asked = None if dry_run else [line.strip().lower() for line in panel("students")]
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                log(f"cannot read the list of members of the panel: {error}")
+                asked = None  # those of before stay
+            # shortcut: the list of the secret still counts too, take it out once all its people are in the panel
+            students |= members(database, asked)
         # First: a VM that an admin suspends is stopped before anything else is done.
         try:
             for vmid in panel("suspended"):
@@ -658,8 +696,6 @@ def main(dry_run=False):
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             log(f"cannot tell which VMs to suspend: {error}")
         for email, system, *vmid in waiting:
-            if system == "?" and not dry_run:
-                continue  # the student has not chosen yet
             if email not in students:
                 if email not in refused:
                     log(f"{email}: not in the list of students, no VM")
@@ -667,6 +703,8 @@ def main(dry_run=False):
                 if system != "!" and not dry_run:
                     attempt(email, panel, "refuse", email)  # the panel tells them, where it would let them wait
                 continue
+            if system == "?" and not dry_run:
+                continue  # the student has not chosen yet
             refused.discard(email)
             if system == "!":
                 system = "-"  # in the list since: they get the offer
