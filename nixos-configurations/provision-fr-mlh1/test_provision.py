@@ -528,6 +528,7 @@ class Test(unittest.TestCase):
         # Asked again later, it is done again.
         self.later(p.reinstall, "ada.old@epitech.eu", "almalinux-10", 1000)
         self.assertIn("import/almalinux-10.qcow2", self.s.vms[1000]["config"]["virtio0"])
+        self.assertEqual(str(self.s.vms[1000]["config"]["ciupgrade"]), "0", "no upgrade at the first start")
 
     def test_what_is_never_erased(self):
         self.big_old_vm()

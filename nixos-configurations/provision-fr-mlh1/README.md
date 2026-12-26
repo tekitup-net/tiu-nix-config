@@ -6,7 +6,8 @@ public SSH keys if they want, and creates their VM with it.
 
 - `provision.py`: the whole service. What a VM is made of is at the top.
 - `student-vendor.yaml`: what cloud-init does in each new VM. Copy it to the snippets of `proxmox-storage`.
-- `update-images.sh`: downloads the systems. Run it on a node of Proxmox, for example each month.
+- `update-images.sh`: downloads the systems. Run it on a node of Proxmox each month: a new VM does not upgrade
+  its packages at its first start (`ciupgrade`), so it only has the fixes that its image has.
 - `nixos-image.nix`: builds the NixOS image, which nobody publishes. `student-nixos.nix` is the
   `configuration.nix` that the student finds in it. See *The NixOS image* below.
 - `/var/lib/provision/infra.db`: who has which VM number and addresses. **The only copy: Proxmox must back

@@ -61,6 +61,8 @@ VM = {
     "net0": "virtio,bridge=vmbr0,tag=4020,firewall=1,rate=6.25",
     "nameserver": "2606:4700:4700::1111 2606:4700:4700::1001 1.1.1.1 1.0.0.1",
     "ciuser": "student",
+    # No upgrade of every package at the first start: it took AlmaLinux more than 10 minutes. The images are fresh.
+    "ciupgrade": 0,
     "cicustom": f"vendor={STORAGE}:snippets/student-vendor.yaml",
 }
 DISK = 32  # GB

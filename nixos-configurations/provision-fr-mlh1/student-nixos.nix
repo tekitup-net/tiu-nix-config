@@ -62,8 +62,8 @@
       chmod 600 ~/.ssh/authorized_keys
     Then, from your computer: ssh student@ADDRESS (its IPv6: ip -6 a).
 
-    This is NixOS: change /etc/nixos/configuration.nix, then sudo nixos-rebuild switch.
-    Its firewall only lets SSH in: open your ports with networking.firewall.allowedTCPPorts.
+    NixOS: change /etc/nixos/configuration.nix, then sudo nixos-rebuild switch.
+    Its firewall only lets SSH in. For more: networking.firewall.allowedTCPPorts.
     No production, no sensitive data. Network traffic is filtered and analyzed.
     Abuse suspends the account.
   '';
