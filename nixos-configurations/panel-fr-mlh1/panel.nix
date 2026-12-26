@@ -6,11 +6,32 @@
 }:
 let
   url = "panel.tekitup.net";
+  # What nginx adds for the panel, for the students and for the admins alike.
+  site = port: {
+    enableACME = true;
+    forceSSL = true;
+    # A browser that came once never tries plain HTTP again.
+    extraConfig = ''
+      add_header Strict-Transport-Security "max-age=31536000" always;
+    '';
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:${toString port}";
+      proxyWebsockets = true;
+      # The panel believes the first address of X-Forwarded-For. Send only the real one,
+      # or a visitor could change it at each try and guess passwords without limit.
+      extraConfig = ''
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h; # an idle console stays open
+      '';
+    };
+  };
 in
 {
   # What the students use instead of Proxmox: https://github.com/sebastianflint/pve-panel
-  # The admin pages only listen on the machine itself:
-  #   ssh -L 3001:localhost:3001 alarsan68@191.96.88.69, then http://localhost:3001
+  # The admin pages are at https://admin.panel.tekitup.net, behind nginx like the pages of the students:
+  # an admin needs no SSH account on this machine. Every admin signs in with a second factor.
   systemd.services.pve-panel = {
     description = "Panel of the student VMs";
     wantedBy = [ "multi-user.target" ];
@@ -26,6 +47,8 @@ in
         "logo.png" = ../web-fr-mlh1/website/assets/favicon.png;
       };
       PANEL_PUBLIC_URL = "https://${url}";
+      ADMIN_PUBLIC_URL = "https://admin.${url}"; # passkeys are tied to this name
+      ADMIN_REQUIRE_2FA = "true"; # whoever made the account of the admin
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
       PVE_URL = "https://10.30.10.212:8006"; # HV-MUL-TIU-ISLAND, it answers for the whole cluster
@@ -44,10 +67,10 @@ in
       OIDC_BUTTON_LABEL = "Sign in with Microsoft";
       OIDC_ALLOWED_DOMAINS = "epitech.eu";
       OIDC_REQUIRE_VERIFIED_EMAIL = "false";
-      # Anyone at Epitech gets an empty account. provision-fr-mlh1 only gives a VM to its own list.
+      # Anyone at Epitech gets an empty account. provision-fr-mlh1 only gives a VM to the list of members, tab Members of the admin pages.
       OIDC_AUTO_CREATE = "true";
       # For the people outside Epitech: an admin makes their account in the admin pages, with
-      # two-factor authentication required, and adds their address to the list of provision-fr-mlh1.
+      # two-factor authentication required, and adds their address to the list of members.
       PASSWORD_LOGIN_CUSTOMER = "true";
     };
     serviceConfig = {
@@ -113,26 +136,8 @@ in
   services.nginx = {
     enable = true;
     recommendedTlsSettings = true;
-    virtualHosts.${url} = {
-      enableACME = true;
-      forceSSL = true;
-      # A browser that came once never tries plain HTTP again.
-      extraConfig = ''
-        add_header Strict-Transport-Security "max-age=31536000" always;
-      '';
-      locations."/" = {
-        proxyPass = "http://127.0.0.1:3000";
-        proxyWebsockets = true;
-        # The panel believes the first address of X-Forwarded-For. Send only the real one,
-        # or a visitor could change it at each try and guess passwords without limit.
-        extraConfig = ''
-          proxy_set_header Host $host;
-          proxy_set_header X-Forwarded-For $remote_addr;
-          proxy_set_header X-Forwarded-Proto $scheme;
-          proxy_read_timeout 1h; # an idle console stays open
-        '';
-      };
-    };
+    virtualHosts.${url} = site 3000;
+    virtualHosts."admin.${url}" = site 3001;
     # The students used Proxmox itself before, at this address.
     virtualHosts."pve.tekitup.net" = {
       enableACME = true;
