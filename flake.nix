@@ -93,6 +93,7 @@
             };
             provision = import ./nixos-tests/provision.nix { inherit pkgs; };
             flows = import ./nixos-tests/flows.nix { inherit pkgs; };
+            gateway = import ./nixos-tests/gateway.nix { inherit pkgs; };
             web = import ./nixos-tests/web.nix { inherit pkgs self; };
             weathermap = import ./nixos-tests/weathermap.nix {
               inherit pkgs;

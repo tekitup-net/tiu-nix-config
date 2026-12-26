@@ -74,6 +74,7 @@
           "vm_191_67"
           "vm_191_68"
           "vm_191_69"
+          "vm_191_70"
         ];
       };
 
@@ -181,6 +182,30 @@
         ];
       };
 
+      "30-vm-191-70" = {
+        matchConfig.Name = "vm_191_70";
+        networkConfig = {
+          LLDP = true;
+          EmitLLDP = true;
+        };
+        addresses = [
+          { Address = "169.254.1.25/32"; }
+          { Address = "fe80::205:1/64"; }
+        ];
+        routes = [
+          {
+            Destination = "191.96.88.70/32";
+            Gateway = "191.96.88.70";
+            GatewayOnLink = true;
+            PreferredSource = "169.254.1.25";
+          }
+          {
+            Destination = "2a0c:b641:891:205::/64";
+            Gateway = "fe80::205:2";
+          }
+        ];
+      };
+
       "30-opnsense-wan" = {
         matchConfig.Name = "opnsense_wan";
         networkConfig = {
@@ -228,6 +253,10 @@
       "vm-191-69" = {
         name = "vm_191_69";
         id = 204;
+      };
+      "vm-191-70" = {
+        name = "vm_191_70";
+        id = 205;
       };
     };
   };
