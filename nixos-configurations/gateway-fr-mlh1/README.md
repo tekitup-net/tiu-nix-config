@@ -1,18 +1,24 @@
 # gateway-fr-mlh1
 
-The gateway of the student websites. A server of a student only has a public IPv6 address. In the panel
-("Websites") its owner gives it a name: `NAME.app.tekitup.fr` leads here over IPv4 and IPv6 (`*.app.tekitup.fr`, at
-Cloudflare, "DNS only"), and nginx sends ports 80 and 443 on to the IPv6 address of the server.
+The gateway of the students. A server of a student only has a public IPv6 address; here it gets a way in for
+visitors with IPv4 too. Two services of the panel use it, and nginx does both.
 
-- Port 80: by the name asked. The server gets the address of the visitor in `X-Forwarded-For`.
-- Port 443: by the name in the first packet of TLS, and the connection goes on as it is. The certificate is on the
-  server of the student, who asks Let's Encrypt for it as on any server. The server sees our address, not the visitor's.
-- Every minute `gateway-sites` asks the panel which name goes where (`/api/gateway/sites`, which only answers this
-  machine). A line that is not a name of ours to a server of a student (`2a0c:b641:891:1::/64`) is left out. When
-  the panel does not answer, the names stay as they are.
+- **Websites**: the owner gives a name to a server. `NAME.app.tekitup.fr` leads here (`*.app.tekitup.fr`, at
+  Cloudflare, "DNS only"). Port 80 goes on by the name asked, with the address of the visitor in
+  `X-Forwarded-For`. Port 443 goes on by the name in the first packet of TLS, as it is: the certificate is on the
+  server of the student, who asks Let's Encrypt for it as on any server, and the server sees our address.
+- **Ports**: the owner gets a port from 20000 to 20999 of `191.96.88.70` for a port of a server. The connection
+  goes on as it is, TCP only. The server sees our address, not the visitor's.
 
-    systemctl start gateway-sites; cat /run/gateway/sites.map    # ask now; the names that nginx follows
-    journalctl -u gateway-sites                                  # the lines left out
+Every 15 seconds `gateway-lists` asks the panel which name and which port go where (`/api/gateway/sites` and
+`/api/gateway/ports`, which only answer this machine). A line that does not lead to a server of a student
+(`2a0c:b641:891:1::/64`) is left out. When the panel does not answer, everything stays as it is.
 
-Whose name it is: "Websites" of the person in the panel, or the audit log ("Gave a server a website name").
-Nothing is kept here about the visitors of port 443.
+    systemctl start gateway-lists; cat /run/gateway/sites.map /run/gateway/ports.conf   # ask now; what nginx follows
+    journalctl -u gateway-lists                                                         # the lines left out
+
+Whose name or port it is, and whose it was on a given day: the audit log of the panel ("Gave a server a website
+name", "Took a public port for a server"). Nothing is kept here about the visitors.
+
+Let's Encrypt gives 50 certificates a week for the whole of `tekitup.fr`: with `app.tekitup.fr` on the Public
+Suffix List, each name of a student counts alone.

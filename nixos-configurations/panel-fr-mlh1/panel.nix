@@ -52,6 +52,7 @@ in
       # Websites: a name under this domain for a server. gateway-fr-mlh1 follows the names, and only it reads their list.
       SITES_DOMAIN = "app.tekitup.fr"; # not tekitup.fr itself: its direct names stay ours
       SITES_GATEWAY = "2a0c:b641:891:205::2";
+      PORTS_HOST = "191.96.88.70"; # Ports: a port of this address of the gateway for a port of a server
       # The rights of this token are the real limit of what the panel can do: see, start,
       # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
       PVE_URL = "https://10.30.10.212:8006"; # HV-MUL-TIU-ISLAND, it answers for the whole cluster

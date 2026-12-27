@@ -1,6 +1,7 @@
 { pkgs }:
-# gateway-fr-mlh1 between a visitor who only has IPv4 and the server of a student who only has IPv6: the name of
-# the panel leads to the server on ports 80 and 443, HTTPS ends on the server, and nothing else is reached.
+# gateway-fr-mlh1 between a visitor who only has IPv4 and the server of a student who only has IPv6: a name of
+# the panel leads to the server on ports 80 and 443, HTTPS ends on the server, a port of the panel leads to a
+# port of the server, and nothing else is reached.
 let
   # The certificate of the student: the gateway never has its key.
   cert = pkgs.runCommand "cert" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -21,14 +22,14 @@ pkgs.testers.runNixOSTest {
         prefixLength = 64;
       }
     ];
-    systemd.services.gateway-sites.environment = {
-      LIST = pkgs.lib.mkForce "http://[${student}]:8080/list";
+    systemd.services.gateway-lists.environment = {
+      PANEL = pkgs.lib.mkForce "http://[${student}]:8080";
       DOMAIN = pkgs.lib.mkForce "sites.example";
     };
-    systemd.timers.gateway-sites.enable = false; # the test says when
+    systemd.timers.gateway-lists.enable = false; # the test says when
   };
 
-  # The server of a student, and on port 8080 what the panel would answer.
+  # The server of a student, with a website and SSH, and on port 8080 what the panel would answer.
   nodes.student = {
     networking.interfaces.eth1.ipv6.addresses = [
       {
@@ -41,6 +42,7 @@ pkgs.testers.runNixOSTest {
       443
       8080
     ];
+    services.openssh.enable = true;
     systemd.tmpfiles.rules = [ "d /srv 0755 nginx nginx -" ];
     services.nginx = {
       enable = true;
@@ -62,63 +64,96 @@ pkgs.testers.runNixOSTest {
     };
   };
 
-  nodes.visitor.environment.systemPackages = [ pkgs.curl ];
+  nodes.visitor.environment.systemPackages = [
+    pkgs.curl
+    pkgs.netcat
+  ];
 
   testScript =
     { nodes, ... }:
     let
       v4 = nodes.gateway.networking.primaryIPAddress;
+      me = nodes.visitor.networking.primaryIPAddress;
     in
     ''
       start_all()
       student.wait_for_open_port(443)
+      student.wait_for_open_port(22)
       gateway.wait_for_open_port(443)
       visitor.wait_for_unit("multi-user.target")
 
       get = lambda name, scheme="http": f"curl -4 -sS --max-time 10 --cacert ${cert}/cert.pem --resolve {name}:80:${v4} --resolve {name}:443:${v4} {scheme}://{name}/"
-      status = lambda name: visitor.succeed(get(name) + " -o /dev/null -w '%{http_code}'")
+      status = lambda name, scheme="http": visitor.succeed(get(name, scheme) + " -o /dev/null -w '%{http_code}'")
+      # What answers on a port of the gateway: the first line that SSH sends, or nothing.
+      banner = lambda port: visitor.succeed(f"(nc -w 3 ${v4} {port} < /dev/null 2>/dev/null | head -c 7) || true")
 
-      def panel(lines):
-          student.succeed(f"printf '{lines}' > /srv/list")
-          gateway.succeed("systemctl start gateway-sites")
+      def panel(sites="", ports=""):
+          student.succeed(f"printf '{sites}' > /srv/sites; printf '{ports}' > /srv/ports")
+          gateway.succeed("systemctl start gateway-lists")
 
-      # nginx takes the new names a moment after its reload.
+      # nginx takes the new lists a moment after its reload.
       until = lambda name, code: visitor.wait_until_succeeds(f"[ $({get(name)} -o /dev/null -w '%{{http_code}}') = {code} ]", timeout=20)
 
-      with subtest("no name yet: nothing is reached"):
+      with subtest("nothing in the panel yet: nothing is reached"):
+          panel()
           assert status("blog.sites.example") == "404"
           visitor.fail(get("blog.sites.example", "https"))
+          assert banner(20001) == ""
 
       with subtest("a name of the panel leads to the server of the student, on both ports"):
           panel("blog.sites.example ${student}\\n")
           until("blog.sites.example", 200)
           out = visitor.succeed(get("blog.sites.example"))
-          assert "the blog, asked as blog.sites.example by ${nodes.visitor.networking.primaryIPAddress}" in out, out
+          assert "the blog, asked as blog.sites.example by ${me}" in out, out
           # The certificate is the one of the student, checked by the visitor: the gateway did not open HTTPS.
           assert "the blog, asked as blog.sites.example" in visitor.succeed(get("blog.sites.example", "https"))
 
-      with subtest("other names, and lines that are not a server of a student, lead nowhere"):
-          # nginx on the gateway itself listens on its address ::ffff... of another network: 2001:db8::1 stands for our own machines.
-          panel("blog.sites.example ${student}\\nours.sites.example 2001:db8::1\\nshop.sites.example ${student}; include /etc/shadow\\n")
-          assert status("blog.sites.example") == "200"
+      with subtest("a port of the panel leads to the port of the server"):
+          panel("blog.sites.example ${student}\\n", "20001 ${student} 22\\n")
+          visitor.wait_until_succeeds("nc -w 3 ${v4} 20001 < /dev/null | grep -q ^SSH-2.0", timeout=20)
+          assert banner(20002) == ""
+
+      with subtest("lines that are not a server of a student lead nowhere"):
+          # 2001:db8::1 stands for our own machines.
+          panel(
+              "blog.sites.example ${student}\\nours.sites.example 2001:db8::1\\nshop.sites.example ${student}; include /etc/shadow\\n",
+              "20001 ${student} 22\\n20002 2001:db8::1 22\\n22 ${student} 22\\n20003 ${student} 22; }\\n20001 ${student} 80\\n",
+          )
+          assert status("blog.sites.example") == "200" and banner(20001) == "SSH-2.0"
           for name in ("ours.sites.example", "shop.sites.example", "other.sites.example", "${v4}"):
               assert status(name) == "404", name
+          for port in (20002, 20003):
+              assert banner(port) == "", port
           visitor.fail(get("ours.sites.example", "https"))
-          assert "left out" in gateway.succeed("journalctl -u gateway-sites --no-pager")
+          # Port 22 of the gateway is its own SSH, not the one of the student.
+          assert gateway.succeed("ss -ltnp 'sport = :22' | grep -c nginx || true").strip() == "0"
+          assert gateway.succeed("journalctl -u gateway-lists --no-pager | grep -c 'left out'").strip() == "6"
 
-      with subtest("the panel does not answer: the names stay"):
-          student.succeed("rm /srv/list")
-          gateway.fail("systemctl start gateway-sites")
-          assert status("blog.sites.example") == "200"
+      with subtest("the panel does not answer: everything stays"):
+          student.succeed("rm /srv/ports")
+          gateway.fail("systemctl start gateway-lists")
+          assert status("blog.sites.example") == "200" and banner(20001) == "SSH-2.0"
 
-      with subtest("nothing changed: nginx is left alone; a name removed leads nowhere again"):
-          panel("blog.sites.example ${student}\\nours.sites.example 2001:db8::1\\n")
+      with subtest("nothing changed: nginx is left alone"):
+          panel("blog.sites.example ${student}\\n", "20001 ${student} 22\\n")
           reloads = lambda: gateway.succeed("journalctl -u nginx --no-pager | grep -c -i reload || true").strip()
           before = reloads()
-          panel("blog.sites.example ${student}\\n")
-          assert reloads() == before, "reloaded for the same names"
-          panel("")
+          panel("blog.sites.example ${student}\\n", "20001 ${student} 22\\n")
+          assert reloads() == before, "reloaded for the same lists"
+
+      with subtest("every student with every port: nginx holds them"):
+          student.succeed("for p in $(seq 20000 20599); do echo \"$p ${student} 22\"; done > /srv/ports")
+          gateway.succeed("systemctl start gateway-lists")
+          visitor.wait_until_succeeds("nc -w 3 ${v4} 20599 < /dev/null | grep -q ^SSH-2.0", timeout=30)
+          assert banner(20000) == "SSH-2.0" and status("blog.sites.example", "https") == "200"
+          gateway.succeed("systemctl restart nginx")
+          gateway.wait_for_open_port(20599)
+          assert banner(20300) == "SSH-2.0"
+
+      with subtest("a name and a port removed lead nowhere again"):
+          panel()
           until("blog.sites.example", 404)
           visitor.fail(get("blog.sites.example", "https"))
+          visitor.wait_until_succeeds("! nc -w 3 ${v4} 20001 < /dev/null 2>/dev/null | grep -q ^SSH", timeout=20)
     '';
 }
