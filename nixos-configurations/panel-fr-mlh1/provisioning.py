@@ -30,6 +30,10 @@ SUSPENDED = "SELECT vmid FROM vms WHERE suspended ORDER BY vmid"
 RUNNERS = "SELECT runners.id, email, state FROM runners JOIN users ON users.id = user_id WHERE state IN ('asked', 'deleting') ORDER BY runners.id"
 # The list of members that the admins keep in the panel: provision-fr-mlh1 makes servers for these people only.
 STUDENTS = "SELECT email FROM students ORDER BY email"
+# Whose a server or a runner was stays in the audit log, with the address of the person and not their number:
+# an abuse report comes after months, the account may be gone by then, and the address of a runner goes to the next one.
+SERVER_LINE = "INSERT INTO audit_log (vmid, action, detail) SELECT vmid, 'server_deleted', json_object('email', email) FROM vms LEFT JOIN users ON users.id = user_id WHERE vmid = ? AND remove"
+RUNNER_LINE = "INSERT INTO audit_log (vmid, action, detail) SELECT vmid, ?, json_object('email', email, 'address', address) FROM runners JOIN users ON users.id = user_id WHERE runners.id = ? AND state = ? AND address IS NOT NULL"
 
 if words == ["list"]:
     # Fails until the panel has started once with the quotas: before that, "os" can be the system of a VM that exists.
@@ -54,8 +58,8 @@ elif len(words) == 2 and words[0] == "resized" and words[1].isdecimal():
     database.execute("UPDATE vms SET resize = NULL WHERE vmid = ?", (int(words[1]),))
 elif len(words) == 2 and words[0] == "deleted" and words[1].isdecimal():
     database.execute("PRAGMA foreign_keys = ON")  # with it go the people it is shared with, and its links
-    if database.execute("DELETE FROM vms WHERE vmid = ? AND remove", (int(words[1]),)).rowcount:
-        database.execute("INSERT INTO audit_log (vmid, action) VALUES (?, 'server_deleted')", (int(words[1]),))
+    database.execute(SERVER_LINE, (int(words[1]),))
+    database.execute("DELETE FROM vms WHERE vmid = ? AND remove", (int(words[1]),))
 elif len(words) == 2 and words[0] == "full":
     # No room for the new VM of this person, or for the new size of this VM.
     if words[1].isdecimal():
@@ -112,14 +116,17 @@ elif len(words) == 4 and words[0] == "runner-made" and words[1].isdecimal() and 
     # The VM exists and starts. Its address as the panel writes the one of who asks: it gives the token to this address only.
     address = ipaddress.ip_address(words[3]).compressed
     # Not one that was deleted meanwhile: the next round deletes its VM.
-    database.execute(
+    made = database.execute(
         "UPDATE runners SET vmid = ?, address = ?, state = 'starting', created_at = CURRENT_TIMESTAMP WHERE id = ? AND state = 'asked'",
         (int(words[2]), address, int(words[1])),
     )
+    if made.rowcount:
+        database.execute(RUNNER_LINE, ("runner_made", int(words[1]), "starting"))
 elif len(words) > 2 and words[0] == "runner-failed" and words[1].isdecimal():
     # No VM was made, and the person reads why.
     database.execute("UPDATE runners SET state = 'failed', error = ?, token = NULL WHERE id = ? AND state = 'asked'", (" ".join(words[2:]), int(words[1])))
 elif len(words) == 2 and words[0] == "runner-deleted" and words[1].isdecimal():
+    database.execute(RUNNER_LINE, ("runner_deleted", int(words[1]), "deleting"))
     database.execute("DELETE FROM runners WHERE id = ? AND state = 'deleting'", (int(words[1]),))
 elif words == ["suspended"]:
     for row in database.execute(SUSPENDED):

@@ -195,7 +195,7 @@ pkgs.testers.runNixOSTest {
     assert cores(1001) == ["3", "6144"], cores(1001)
     sql("UPDATE users SET max_servers = 1 WHERE id = 2; UPDATE vms SET remove = 1 WHERE vmid = 1002")
     outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT COUNT(*) FROM vms")" = 2 ]', timeout=100)
-    assert sql("SELECT COUNT(*) FROM vm_links") == ["0"] and sql("SELECT vmid FROM audit_log WHERE action = 'server_deleted'") == ["1002"]
+    assert sql("SELECT COUNT(*) FROM vm_links") == ["0"] and sql("SELECT vmid, detail FROM audit_log WHERE action = 'server_deleted'") == ['1002|{"email":"bob@epitech.eu"}']
     outside.fail("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1002/config")
     # The rule goes a moment after the VM. The journal already has this line, from the first time, so it is not what to wait for.
     retry(lambda _: not first_rule(1001), 30)
@@ -223,6 +223,10 @@ pkgs.testers.runNixOSTest {
     wait("SELECT COUNT(*) FROM runners WHERE id = 1", "0")
     outside.fail(f"curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/{runner}/config")
     assert sql("SELECT COUNT(*) FROM vms") == ["3"], "a runner is not one of their servers"
+    # Its address goes to the next runner: the audit log keeps whose it was, from when to when.
+    [address] = sql(f"SELECT DISTINCT json_extract(detail, '$.address') FROM audit_log WHERE vmid = {runner}")
+    assert address.startswith("2a0c:b641:891:1:"), address
+    assert sql(f"SELECT action, json_extract(detail, '$.email') FROM audit_log WHERE vmid = {runner}") == ["runner_made|bob@epitech.eu", "runner_deleted|bob@epitech.eu"]
 
     # An admin suspends a VM in the panel: it is stopped and gets its tag in seconds.
     sql("UPDATE vms SET suspended = 1 WHERE vmid = 1001")

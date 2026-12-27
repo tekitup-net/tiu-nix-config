@@ -72,6 +72,12 @@ a copy in infra.db for the time the panel does not answer, or answers an empty l
   Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the
   same number and addresses. A student can do the same with "Delete server".
 - **Delete it for good:** first remove the student from the list, then do the same.
+- **Find whose an address was, for an abuse report:** the address of a server never goes to somebody else: `infra.db`
+  here says whose it is, for good. A name or a port of the gateway today: the Gateway tab of the admin pages. Anything
+  in the past, also the address of a CI runner, which goes to the next one: the audit log of the panel, which is never
+  emptied and keeps the address of a deleted account. On panel-fr-mlh1, with the address, the name or the port:
+  `sqlite3 /var/lib/pve-panel/panel.db "SELECT created_at, action, vmid, detail, (SELECT email FROM users WHERE id = user_id) FROM audit_log WHERE detail LIKE '%2a0c:b641:891:1:%'"`.
+  Our shared IPv4 address: the connections kept on flow-fr-mlh1, for three months.
 - **Seize a VM, for an abuse report:** in the admin pages of the panel, Servers, click "Suspend". Its owner is blocked at
   once, and this service stops the VM, gives it the tag `seizure`, sets Protection to Yes and Start at boot to No (by hand
   in Proxmox: the same four things). The panel shows it as "Suspended" to its owner, who can do nothing with it and gets no

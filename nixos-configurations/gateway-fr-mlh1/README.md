@@ -17,8 +17,9 @@ Every 15 seconds `gateway-lists` asks the panel which name and which port go whe
     systemctl start gateway-lists; cat /run/gateway/sites.map /run/gateway/ports.conf   # ask now; what nginx follows
     journalctl -u gateway-lists                                                         # the lines left out
 
-Whose name or port it is, and whose it was on a given day: the audit log of the panel ("Gave a server a website
-name", "Took a public port for a server"). Nothing is kept here about the visitors.
+Whose name or port it is: the Gateway tab of the admin pages of the panel. Whose it was on a given day: its
+audit log ("Gave a server a website name", "Took a public port for a server"). Nothing is kept here about the visitors.
 
-Let's Encrypt gives 50 certificates a week for the whole of `tekitup.fr`: with `app.tekitup.fr` on the Public
-Suffix List, each name of a student counts alone.
+Let's Encrypt gives 50 new certificates a week for the whole of `tekitup.fr`, one more every 202 minutes, and
+renewals do not count: a student who is refused tries again the next day. The Public Suffix List would make each
+name count alone, but it refuses requests made for this limit, and projects with fewer than thousands of users.
