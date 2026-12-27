@@ -42,20 +42,22 @@ in
     wantedBy = [ "multi-user.target" ];
     environment.TZ = "UTC"; # the names of the files
     serviceConfig = hardening // {
-      ExecStart = "${pkgs.nfdump}/bin/nfcapd -w /var/lib/flows -p 2055 -t 300 -z=lz4";
+      ExecStart = "${pkgs.nfdump}/bin/nfcapd -w /var/lib/flows -p 2055 -t 300 -z=bz2";
       Restart = "always";
       RestartSec = 5;
     };
   };
 
-  # Three months at most, and the oldest go first when the disk (50 GB) fills up.
+  # One year: what French law asks for the address and the port of a connection (article L. 34-1, II bis, 3° of the
+  # "code des postes et des communications électroniques"). The oldest go first when the disk (50 GB) fills up:
+  # bz2 makes a day 2.5 times smaller than lz4, about 55 MB at the end of 2026.
   systemd.services.flows-expire = {
-    description = "Delete the connections older than three months";
+    description = "Delete the connections older than one year";
     startAt = "hourly";
     environment.TZ = "UTC";
     serviceConfig = hardening // {
       Type = "oneshot";
-      ExecStart = "${pkgs.nfdump}/bin/nfexpire -e /var/lib/flows -t 90d -s 35g";
+      ExecStart = "${pkgs.nfdump}/bin/nfexpire -e /var/lib/flows -t 365d -s 40g";
     };
   };
 

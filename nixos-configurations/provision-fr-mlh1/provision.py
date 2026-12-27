@@ -183,6 +183,8 @@ def owner_tag(who):
 
 def open_database(path):
     database = sqlite3.connect(path)
+    # shortcut: the row of a person stays for ever, with the e-mail address, so that an address never passes to
+    # somebody else. French law asks five years after the account ended: give these rows an end before 2031.
     database.execute(
         """CREATE TABLE IF NOT EXISTS assignments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

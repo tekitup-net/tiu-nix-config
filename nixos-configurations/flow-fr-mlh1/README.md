@@ -1,6 +1,6 @@
 # flow-fr-mlh1
 
-Keeps the connections of the student VMs for three months, to find the VM behind an abuse report. Most of them
+Keeps the connections of the student VMs for one year, to find the VM behind an abuse report. Most of them
 share one public IPv4, so the address of the report is not enough. OPNsense sends its NetFlow v9 here ("Reporting",
 "NetFlow", "Destinations": `10.30.70.216:2055`), and `nfcapd` writes one file every 5 minutes in `/var/lib/flows`:
 time, addresses, ports, size. Never the content.
@@ -19,4 +19,4 @@ From the address to the person, on a Proxmox server. The name of the file is the
 
     grep -lwF "10.40.20.17" /etc/pve/firewall/*.fw
 
-It keeps 90 days or 35 GB: the oldest go first. Nothing warns when it receives nothing: `ls -t /var/lib/flows | head`.
+It keeps one year or 40 GB: the oldest go first, so look at `du -sh /var/lib/flows` when the traffic grows. Nothing warns when it receives nothing: `ls -t /var/lib/flows | head`.

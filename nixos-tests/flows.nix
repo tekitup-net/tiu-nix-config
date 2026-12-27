@@ -105,12 +105,12 @@ pkgs.testers.runNixOSTest {
         flow.fail(f"flows {wrong}")
     flow.fail("su -s /bin/sh nobody -c 'ls /var/lib/flows'")
 
-    # Three months later, the file is gone. The new ones stay.
-    old = (datetime.datetime.fromtimestamp(now, datetime.UTC) - datetime.timedelta(days=91)).strftime("%Y%m%d%H%M")
-    flow.succeed(f"cd /var/lib/flows && cp -p $(ls | grep -E 'nfcapd\\.[0-9]' | head -1) nfcapd.{old} && rm -f .nfstat")
+    # One year later, the file is gone. The one of eleven months ago and the new ones stay.
+    old, kept = ((datetime.datetime.fromtimestamp(now, datetime.UTC) - datetime.timedelta(days=days)).strftime("%Y%m%d%H%M") for days in (366, 330))
+    flow.succeed(f"cd /var/lib/flows && first=$(ls | grep -E 'nfcapd\\.[0-9]' | head -1) && cp -p $first nfcapd.{old} && cp -p $first nfcapd.{kept} && rm -f .nfstat")
     flow.succeed("systemctl start flows-expire")
     left = flow.succeed("ls /var/lib/flows")
-    assert old not in left and "nfcapd.2" in left, left
+    assert old not in left and kept in left and left.count("nfcapd.2") > 1, left
     flow.succeed("systemctl is-active flows")
     print(flow.succeed("systemd-analyze security flows --no-pager | tail -1"))
   '';
