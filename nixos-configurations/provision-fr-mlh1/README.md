@@ -72,6 +72,11 @@ a copy in infra.db for the time the panel does not answer, or answers an empty l
   Proxmox") set its customer to "Not assigned". The student chooses the system and the size of a new one, with the
   same number and addresses. A student can do the same with "Delete server".
 - **Delete it for good:** first remove the student from the list, then do the same.
+- **Delete a whole account:** in the admin pages of the panel, Customers, "Delete". The panel deletes nothing itself: it
+  asks this service for each server and each CI runner, also of somebody who is not in the list any more, and the
+  account goes when they are gone. A suspended server, one made by hand or one that is being reinstalled stops it
+  before anything is deleted, and the panel says which. If this service does not answer in ten minutes the panel says
+  so, and "Delete" again goes on.
 - **Find whose an address was, for an abuse report:** the address of a server never goes to somebody else: `infra.db`
   here says whose it is, for good. A name or a port of the gateway today: the Gateway tab of the admin pages. Anything
   in the past, also the address of a CI runner, which goes to the next one: the audit log of the panel, which is never

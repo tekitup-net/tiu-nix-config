@@ -233,11 +233,19 @@ pkgs.testers.runNixOSTest {
     provision.wait_until_succeeds("journalctl -u provision -o cat | grep -q 'VM 1001: seized'", timeout=6)
     outside.succeed("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1001/config | grep -q 'seizure'")
 
+    # Ada left the list of members: what she asks herself changes nothing. An admin deletes her account: her VM goes with it.
+    sql("DELETE FROM students WHERE email = 'ada@epitech.eu'; UPDATE vms SET remove = 1 WHERE vmid = 1000")
+    provision.succeed("sleep 8")
+    assert sql("SELECT COUNT(*) FROM vms WHERE vmid = 1000") == ["1"], "somebody who is not in the list deletes nothing"
+    sql("UPDATE users SET deleting = 1 WHERE id = 1")
+    wait("SELECT COUNT(*) FROM vms WHERE vmid = 1000", "0")
+    assert sql("SELECT detail FROM audit_log WHERE action = 'server_deleted' AND vmid = 1000") == ['{"email":"ada@epitech.eu"}']
+
     # The secrets and the database are only for the service.
     assert provision.succeed("stat -c '%U %a' /var/lib/provision /var/lib/provision/infra.db").split() == ["provision", "700", "provision", "600"]
     print(provision.succeed("systemd-analyze security provision --no-pager | tail -1"))
     provision.succeed("systemctl restart provision && sleep 5 && systemctl is-active provision")
-    assert sql("SELECT COUNT(*) FROM vms") == ["3"]
+    assert sql("SELECT COUNT(*) FROM vms") == ["2"]
     assert sql("SELECT os IS NULL FROM users WHERE id = 4") == ["1"], "an admin who is not a member is not offered a server"
   '';
 }

@@ -21,7 +21,8 @@ NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
 USERS = f"SELECT email, os FROM users WHERE {WAITING} ORDER BY id"
 REINSTALLS = "SELECT email, reinstall, vmid FROM vms JOIN users ON users.id = user_id WHERE reinstall IS NOT NULL"
 # What the owners ask for the VMs that exist: "email vmid delete", or "email vmid cores MB GB".
-CHANGES = "SELECT email, vmid, CASE WHEN remove THEN 'delete' ELSE resize END FROM vms JOIN users ON users.id = user_id WHERE remove OR resize != 'full' ORDER BY vmid"
+# "email vmid delete account": an admin deletes the whole account, also of somebody who is not in the list of members.
+CHANGES = "SELECT email, vmid, CASE WHEN remove AND deleting THEN 'delete account' WHEN remove THEN 'delete' ELSE resize END FROM vms JOIN users ON users.id = user_id WHERE remove OR resize != 'full' ORDER BY vmid"
 # The pairs that both owners want, and 1 once the firewall lets them through.
 LINKS = "SELECT asker, other, open FROM vm_links WHERE accepted ORDER BY asker, other"
 # The VMs that an admin suspended: provision-fr-mlh1 stops them and gives them the tag "seizure".

@@ -757,11 +757,12 @@ def main(dry_run=False):
             else:
                 attempt(email, serve, database, email, system, dry_run)
         for email, vmid, *change in changes:
-            if email not in students:
+            # Somebody who is not in the list changes nothing. An admin who deletes their account does: their VMs go with it.
+            if email not in students and change != ["delete", "account"]:
                 continue
             if dry_run:
                 log(f"{email}: would change VM {vmid}: {' '.join(change)}")
-            elif change == ["delete"]:
+            elif change[0] == "delete":
                 attempt(f"{email}, deletion of {vmid}", delete, database, email, int(vmid))
             else:
                 attempt(f"{email}, size of {vmid}", resize, database, email, int(vmid), *change)
