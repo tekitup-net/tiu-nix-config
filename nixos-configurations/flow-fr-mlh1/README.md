@@ -1,7 +1,7 @@
 # flow-fr-mlh1
 
 Keeps the connections of the student VMs for one year, to find the VM behind an abuse report. Most of them
-share one public IPv4, so the address of the report is not enough. OPNsense sends its NetFlow v9 here ("Reporting",
+share one public IPv4, 191.96.88.119 (191.96.88.65 until 27 December 2026, 19:25 UTC), so the address of the report is not enough. OPNsense sends its NetFlow v9 here ("Reporting",
 "NetFlow", "Destinations": `10.30.70.216:2055`), and `nfcapd` writes one file every 5 minutes in `/var/lib/flows`:
 time, addresses, ports, size. Never the content.
 
