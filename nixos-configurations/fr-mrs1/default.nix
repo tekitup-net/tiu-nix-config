@@ -22,6 +22,14 @@
     secretFile = ../../secrets/fr-mrs1/secrets.yaml;
   };
 
+  # Through our own network, not the hoster's line, which also reaches the Internet:
+  # the status page then says whether Marseille is reachable by its tunnels.
+  tiu.periodicCurl = {
+    enable = true;
+    url = "https://status.tekitup.net/ext/heartbeat/pop-marseille-1/focused-northcutt-zen-cray";
+    interface = "vrf-inet";
+  };
+
   # Hyper-V generation 2 (UEFI): nothing registers a boot entry in its NVRAM, so
   # GRUB goes to the fallback path \EFI\BOOT\BOOTX64.EFI the firmware always tries.
   boot.loader.grub.efiInstallAsRemovable = true;
