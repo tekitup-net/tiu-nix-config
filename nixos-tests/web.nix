@@ -197,7 +197,7 @@ pkgs.testers.runNixOSTest {
 
     site = "${../nixos-configurations/web-fr-mlh1/website}"
     index = stranger.succeed(f"cat {site}/index.html")
-    files = {f for f in re.findall(r'assets/[\w.-]+', index)} | {"mentions-legales.html"}
+    files = {f for f in re.findall(r'assets/[\w.-]+', index)} | {"mentions-legales.html", "statuts.html", "assets/pages.css"}
     assert len(files) >= 5, files
 
     for address in ("191.96.88.68", "[2a0c:b641:891:203::2]"):
