@@ -78,10 +78,11 @@ a copy in infra.db for the time the panel does not answer, or answers an empty l
   before anything is deleted, and the panel says which. If this service does not answer in ten minutes the panel says
   so, and "Delete" again goes on.
 - **Find whose an address was, for an abuse report:** the address of a server never goes to somebody else: `infra.db`
-  here says whose it is, for good. A name or a port of the gateway today: the Gateway tab of the admin pages. Anything
-  in the past, also the address of a CI runner, which goes to the next one: the audit log of the panel, which is never
-  emptied and keeps the address of a deleted account. On panel-fr-mlh1, with the address, the name or the port:
-  `sqlite3 /var/lib/pve-panel/panel.db "SELECT created_at, action, vmid, detail, (SELECT email FROM users WHERE id = user_id) FROM audit_log WHERE detail LIKE '%2a0c:b641:891:1:%'"`.
+  here says whose it is, for good:
+  `sudo sqlite3 /var/lib/provision/infra.db "SELECT user_id, vmid, assigned_at FROM assignments WHERE '2a0c:b641:891:1::17' IN (ipv4_address, ipv6_address)"`. A name or a port of the gateway today: the Gateway tab of the admin pages. Anything
+  in the past, also the address of a CI runner, which goes to the next one: the audit log of the panel, which keeps
+  a line for five years, with the address of a deleted account. On panel-fr-mlh1, with the address, the name or the port:
+  `sudo sqlite3 /var/lib/pve-panel/panel.db "SELECT created_at, action, vmid, detail, (SELECT email FROM users WHERE id = user_id) FROM audit_log WHERE detail LIKE '%2a0c:b641:891:1:%'"`.
   Our shared IPv4 address: the connections kept on flow-fr-mlh1, for one year.
 - **Seize a VM, for an abuse report:** in the admin pages of the panel, Servers, click "Suspend". Its owner is blocked at
   once, and this service stops the VM, gives it the tag `seizure`, sets Protection to Yes and Start at boot to No (by hand

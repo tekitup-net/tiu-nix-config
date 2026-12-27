@@ -11,6 +11,9 @@ let
   ];
 in
 {
+  # README.md of provision-fr-mlh1 uses it to find whose an address was, for an abuse report.
+  environment.systemPackages = [ pkgs.sqlite ];
+
   # Creates and reinstalls the VMs of the students, see README.md.
   systemd.services.provision = {
     description = "VMs of the TekitUp students";

@@ -195,6 +195,9 @@ pkgs.testers.runNixOSTest {
     assert cores(1001) == ["3", "6144"], cores(1001)
     sql("UPDATE users SET max_servers = 1 WHERE id = 2; UPDATE vms SET remove = 1 WHERE vmid = 1002")
     outside.wait_until_succeeds('[ "$(sqlite3 /var/lib/pve-panel/panel.db "SELECT COUNT(*) FROM vms")" = 2 ]', timeout=100)
+    # The command of README.md, to find whose an address was.
+    address = provision.succeed("sqlite3 /var/lib/provision/infra.db 'SELECT ipv6_address FROM assignments WHERE vmid = 1002'").strip()
+    assert provision.succeed(f"sqlite3 /var/lib/provision/infra.db \"SELECT user_id FROM assignments WHERE '{address}' IN (ipv4_address, ipv6_address)\"").startswith("bob@epitech.eu"), address
     assert sql("SELECT COUNT(*) FROM vm_links") == ["0"] and sql("SELECT vmid, detail FROM audit_log WHERE action = 'server_deleted'") == ['1002|{"email":"bob@epitech.eu"}']
     outside.fail("curl -sf -H 'Authorization: PVEAPIToken=t' http://127.0.0.1:8006/api2/json/nodes/HV-MUL-TIU-ISLAND/qemu/1002/config")
     # The rule goes a moment after the VM. The journal already has this line, from the first time, so it is not what to wait for.

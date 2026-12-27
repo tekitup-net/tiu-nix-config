@@ -29,6 +29,9 @@ let
   };
 in
 {
+  # README.md of provision-fr-mlh1 uses it to find whose an address was, for an abuse report.
+  environment.systemPackages = [ pkgs.sqlite ];
+
   # What the students use instead of Proxmox: https://github.com/sebastianflint/pve-panel
   # The admin pages are at https://admin.panel.tekitup.net, behind nginx like the pages of the students:
   # an admin needs no SSH account on this machine. Every admin signs in with a second factor.
