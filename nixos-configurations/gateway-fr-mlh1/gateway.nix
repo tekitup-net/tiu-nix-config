@@ -52,6 +52,8 @@ in
         proxyWebsockets = true;
       };
     };
+    # What noc-fr-mlh1 asks, by our address: no student can have this name.
+    virtualHosts."191.96.88.70".locations."= /healthz".return = "200 ok";
     streamConfig = ''
       proxy_connect_timeout 5s;
       error_log stderr crit; # not one line for each scan of the Internet, nor for each server that is off

@@ -61,7 +61,7 @@ let
                     file.write("".join(f"{kind} {line}\n" for line in embed["description"].split("\n")))
             self.answer(204)
 
-    for port in (8000, 9000, 9100):
+    for port in (80, 8000, 9000, 9100):  # 80: the gateway
         threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever).start()
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.load_cert_chain("${certificate}/cert.pem", "${certificate}/key.pem")
@@ -90,6 +90,7 @@ pkgs.testers.runNixOSTest {
           "191.96.88.65/24"
           "191.96.88.68/24"
           "191.96.88.69/24"
+          "191.96.88.70/24"
           "191.96.88.126/24"
           "1.1.1.1/32"
           "2a0c:b641:890:ffff::1/64"
@@ -99,6 +100,7 @@ pkgs.testers.runNixOSTest {
           "2a0c:b641:891:ffff::1/64"
           "2a0c:b641:891:203::2/64"
           "2a0c:b641:891:204::2/64"
+          "2a0c:b641:891:205::2/64"
           "2606:4700:4700::1111/128"
         ];
         routes = [ { Destination = "2a0c:b641:891:202::/64"; } ];
@@ -240,6 +242,16 @@ pkgs.testers.runNixOSTest {
     wait("GREEN **panel-fr-mlh1 (IPv6)**")
     rung = rings()
     assert all(" None " in ring and "roblem" in ring for ring in rung), rung
+
+    # Nor does the gateway: the servers keep running, their websites and ports are cut.
+    world.succeed("ip addr del 191.96.88.70/24 dev eth1")
+    wait("RED **http://191.96.88.70/healthz**: not answering")
+    wait("RED **gateway-fr-mlh1 (IPv4)**: not answering ping")
+    world.succeed("ip addr add 191.96.88.70/24 dev eth1")
+    wait("GREEN **http://191.96.88.70/healthz**")
+    wait("GREEN **gateway-fr-mlh1 (IPv4)**")
+    rung = rings()
+    assert all(" None " in ring for ring in rung), rung
 
     # A router that only lost IPv4 is a plain notification.
     world.succeed("ip addr del 191.96.88.3/24 dev eth1")

@@ -94,8 +94,10 @@ pkgs.testers.runNixOSTest {
       # nginx takes the new lists a moment after its reload.
       until = lambda name, code: visitor.wait_until_succeeds(f"[ $({get(name)} -o /dev/null -w '%{{http_code}}') = {code} ]", timeout=20)
 
-      with subtest("nothing in the panel yet: nothing is reached"):
+      with subtest("nothing in the panel yet: nothing is reached, and the gateway says that it is up"):
           panel()
+          out = visitor.succeed("curl -sS -m 10 -H 'Host: 191.96.88.70' http://${v4}/healthz")
+          assert out == "ok", repr(out)
           assert status("blog.sites.example") == "404"
           visitor.fail(get("blog.sites.example", "https"))
           assert banner(20001) == ""

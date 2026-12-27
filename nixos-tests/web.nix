@@ -186,7 +186,10 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import base64
+    import hmac
     import json
+    import struct
     import re
 
     start_all()
@@ -229,6 +232,12 @@ pkgs.testers.runNixOSTest {
 
     admin = "http://127.0.0.1:3001/api"
     assert call(panel, "admin", "POST", f"{admin}/auth/login", {"email": "noc@tekitup.net", "password": "admin-password"})[0] == 200
+    # Every admin needs a second factor: the password alone opens nothing, and the first sign-in sets it up.
+    assert call(panel, "admin", "GET", f"{admin}/admin/users")[0] == 401
+    key = base64.b32decode(json.loads(call(panel, "admin", "POST", f"{admin}/auth/2fa/setup")[1])["key"].replace(" ", ""))
+    digest = hmac.new(key, struct.pack(">Q", int(panel.succeed("date +%s")) // 30), "sha1").digest()
+    code = (int.from_bytes(digest[digest[-1] & 15:][:4], "big") & 0x7FFFFFFF) % 10**6
+    assert call(panel, "admin", "POST", f"{admin}/auth/2fa/activate", {"code": f"{code:06}"})[0] == 200
     for student, vmid in (("ada", 101), ("bob", 102)):
         code, text = call(panel, "admin", "POST", f"{admin}/admin/users", {"email": f"{student}@example.org", "password": f"{student}-password"})
         assert code == 201, text
@@ -294,102 +303,18 @@ pkgs.testers.runNixOSTest {
     assert panel.succeed("stat -c '%U %a' /var/lib/pve-panel /var/lib/pve-panel/panel.db").split() == ["pve-panel", "700", "pve-panel", "600"]
     print(panel.succeed("systemd-analyze security pve-panel --no-pager | tail -1; systemctl show pve-panel -p MemoryCurrent"))
 
-    # provision-fr-mlh1: who has no VM, one VM for them, and nothing else.
+    # provision-fr-mlh1 reaches the panel with one key, which runs one program. What the orders do is checked in
+    # provision.nix, with the real service, and in the tests of the panel. Here: nothing else gets through this key.
     stranger.succeed("install -m 600 ${key}/key /tmp/key")
 
     def order(words, options=""):
         return f"ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no {options} pve-panel@191.96.88.69 {words} </dev/null"
 
-    assert stranger.succeed(order("list")) == ""
-    code, text = call(panel, "admin", "POST", f"{admin}/admin/users", {"email": "Eve@example.org", "password": "eve-password"})
-    assert code == 201, text
-    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org -"
-
-    # The size that an admin chose for them, or nothing.
-    assert stranger.succeed(order("size eve@example.org")) == ""
-    path = f"{admin}/admin/users/{json.loads(text)['id']}"
-    assert call(panel, "admin", "PATCH", path, {"vmSize": {"cores": 4, "memoryGb": 8, "diskGb": 64}})[0] == 200
-    assert stranger.succeed(order("size eve@example.org")) == "4 8192 64\n"
-
-    # Nothing to choose before the offer, one choice after it, and only for a student without a VM.
-    assert call(stranger, "eve", "POST", f"{site}/api/auth/login", {"email": "eve@example.org", "password": "eve-password"}, to)[0] == 200
-    def account(who):
-        code, text = call(stranger, who, "GET", f"{site}/api/account", options=to)
-        assert code == 200, text
-        return json.loads(text)
-    def choose(who, system, **keys):
-        return call(stranger, who, "POST", f"{site}/api/system", {"system": system, **keys}, to)[0]
-    key = " ".join(stranger.succeed("cat ${key}/key.pub").split()[:2])
-    assert account("eve")["systems"] is None and choose("eve", "debian-13") == 409
-    stranger.succeed(order("offer eve@example.org"), order("offer bob@example.org"))
-    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org ?"
-    assert set(account("eve")["systems"]) == {"ubuntu-26.04", "debian-13", "almalinux-10"}
-    assert account("bob")["systems"] is None and choose("bob", "debian-13") == 409
-    assert choose("nobody", "debian-13") == 401 and choose("eve", "windows") == 400
-    # Only whole public keys, without their comment.
-    for bad in (key[:-8], key.replace("ssh-ed25519", "ssh-rsa"), "ssh-ed25519 AAAA", "hello", f"{key}\nhello", stranger.succeed("cat ${key}/key")):
-        assert choose("eve", "debian-13", sshKeys=bad) == 400, bad
-    assert choose("eve", "debian-13", sshKeys=f"\n{key} a: b\n") == 202 and choose("eve", "ubuntu-26.04") == 409
-    assert account("eve")["sshKeys"] == key == stranger.succeed(order("keys eve@example.org")).strip()
-    assert stranger.succeed(order("keys bob@example.org")) == ""
-    stranger.succeed(order("offer eve@example.org"))  # does not take the choice back
-    assert account("eve")["system"] == "Debian 13" and account("eve")["systems"] is None
-    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org debian-13"
-
-    stranger.fail(order("assign 101 eve@example.org"))  # the VM of Ada
-    stranger.fail(order("assign 103 bob@example.org"))  # Bob has one
-    stranger.fail(order("assign 103 noc@tekitup.net"))  # an admin
-    stranger.fail(order("assign 103 nobody@example.org"))
-    for words in ("", "id", "bash", "'list; id'", "'assign 1;id eve@example.org'"):
+    assert "ada@example.org" in stranger.succeed(order("list"))
+    for words in ("", "id", "bash", "'list; id'", "'assign 1;id ada@example.org'"):
         assert "uid=" not in stranger.fail(order(words) + " 2>&1"), words
     stranger.fail(order("list", "-W 127.0.0.1:3001"))
     stranger.fail("sftp -b /dev/null -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no pve-panel@191.96.88.69")
-    stranger.succeed(order("assign 103 eve@example.org"))
-    assert stranger.succeed(order("list")) == ""
-    text = panel.succeed("${pkgs.sqlite}/bin/sqlite3 /var/lib/pve-panel/panel.db 'SELECT vmid, email FROM vms JOIN users ON users.id = user_id ORDER BY vmid; SELECT detail FROM audit_log WHERE vmid = 103'").lower().split()
-    assert text[:3] == ["101|ada@example.org", "102|bob@example.org", "103|eve@example.org"], text
-    assert json.loads(" ".join(text[3:])) == {"email": "eve@example.org"}, text
-
-    # One more VM for Eve: she chooses its system too, and it does not take the last one.
-    assert stranger.succeed(order("servers eve@example.org")).split() == ["103"]
-    assert call(panel, "admin", "PATCH", path, {"vmCount": 2})[0] == 200
-    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org -" and account("eve")["system"] is None
-    stranger.succeed(order("offer eve@example.org"))
-    assert account("eve")["systems"] and choose("eve", "almalinux-10") == 202 and account("eve")["system"] == "AlmaLinux 10"
-    assert stranger.succeed(order("list")).strip().lower() == "eve@example.org almalinux-10"
-    stranger.succeed(order("assign 104 eve@example.org"))
-    stranger.fail(order("assign 105 eve@example.org"))
-    assert stranger.succeed(order("servers eve@example.org")).split() == ["103", "104"] and stranger.succeed(order("list")) == ""
-    assert account("eve")["systems"] is None and account("eve")["system"] is None
-
-    # A student shares their VM: seen and used by the other one, who still counts as a student with their own VM only.
-    def share(who, email):
-        return call(stranger, who, "POST", f"{site}/api/vms/101/members", {"email": email}, to)[0]
-    assert share("bob", "bob@example.org") == 404 and share("ada", "bob@example.org") == 200
-    shared = json.loads(call(stranger, "bob", "GET", f"{site}/api/vms", options=to)[1])
-    assert [(v["vmid"], v["sharedBy"]) for v in shared] == [(102, None), (101, "ada@example.org")], shared
-    assert call(stranger, "bob", "POST", f"{site}/api/vms/101/system", {"system": "debian-13"}, to)[0] == 404 and stranger.succeed(order("list")) == ""
-
-    # A student may ask for a new system on their own VM, which is then left alone until it is done.
-    def reinstall(who, vmid, system):
-        return call(stranger, who, "POST", f"{site}/api/vms/{vmid}/system", {"system": system}, to)[0]
-    assert reinstall("ada", 102, "debian-13") == 404 and reinstall("nobody", 101, "debian-13") == 401
-    assert reinstall("bob", 102, "debian-13") == 409  # made by hand
-    assert json.loads(call(stranger, "ada", "GET", f"{site}/api/vms/101", options=to)[1])["systems"]
-    assert reinstall("ada", 101, "windows") == 400 and stranger.succeed(order("list")) == ""
-    assert reinstall("ada", 101, "almalinux-10") == 202
-    assert reinstall("ada", 101, "debian-13") == 409
-    assert call(stranger, "ada", "POST", f"{site}/api/vms/101/power/start", options=to)[0] == 409
-    assert stranger.succeed(order("list")).strip() == "ada@example.org almalinux-10 101"
-    [vm] = json.loads(call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[1])
-    assert vm["state"] == "creating" and vm["progress"] == "Reinstalling with AlmaLinux 10", vm
-    notes = "--data-urlencode 'description=Student: ada@example.org\n\nSystem: almalinux-10\n\nIPv4: 10.40.20.1'"
-    panel.succeed(f"curl -sf -X PUT -H 'Authorization: PVEAPIToken=panel@pve!panel=x' {notes} http://127.0.0.1:8006/api2/json/nodes/pve1/qemu/101/config")
-    stranger.succeed(order("reinstalled 101"))
-    assert stranger.succeed(order("list")) == ""
-    [vm] = json.loads(call(stranger, "ada", "GET", f"{site}/api/vms", options=to)[1])
-    assert vm["distro"] == "almalinux" and vm["os"] == "linux", vm
-    assert call(stranger, "ada", "GET", f"{site}/api/vms/101", options=to)[0] == 200
 
     # OPNsense is reached from outside, and reaches the VM through the router.
     stranger.wait_until_succeeds("ping -c1 -W2 191.96.88.65 && ping -c1 -W2 2a0c:b641:891:200::65", timeout=60)
