@@ -90,16 +90,16 @@ pkgs.testers.runNixOSTest {
     flow.succeed("systemctl restart flows && ls /var/lib/flows | grep -E 'nfcapd\\.[0-9]{12}'")
 
     out = flow.succeed(f"flows --time '{at(600, 'Europe/Paris')}' --ip 203.0.113.50")
-    assert "10.40.20.17" in out and "10.40.20.18" in out and "4210" in out and "2 connexions, vers 1 adresses" in out, out
+    assert "10.40.20.17" in out and "10.40.20.18" in out and "4210" in out and "2 connections, to 1 addresses" in out, out
     assert out.count("10.40.20.17") == 1 and "191.96.88.70" not in out and "10.40.20.66" not in out and "10.40.20.19" not in out, out
     assert flow.succeed(f"flows --utc --time '{at(600, 'UTC')}' --ip 203.0.113.0/24 --port 22").count("10.40.20.17") == 1
-    assert "0 connexions" in flow.succeed(f"flows --time '{at(9000, 'Europe/Paris')}'")
+    assert "0 connections" in flow.succeed(f"flows --time '{at(9000, 'Europe/Paris')}'")
     out = flow.succeed(f"flows --since 1h --vm 10.40.20.20 {v6}")
-    assert "11 connexions, vers 11 adresses" in out and f"{v6} 40000" in " ".join(out.split()), out
+    assert "11 connections, to 11 addresses" in out and f"{v6} 40000" in " ".join(out.split()), out
     out = flow.succeed("flows --since 1h --top").splitlines()
     assert out[1].split() == ["10.40.20.18", "5.0", "1", "50"], out
     assert [line.split()[1:] for line in out if v6 in line] == [["0.0", "1", "10"]], out
-    out = flow.succeed("flows --since 1h --top connexions").splitlines()
+    out = flow.succeed("flows --since 1h --top connections").splitlines()
     assert out[1].split() == ["10.40.20.20", "0.0", "10", "10"], out
     for wrong in ("--time 14h", "--since x", "--since 1h --ip 1.2.3", "--ip 1.2.3.4"):
         flow.fail(f"flows {wrong}")
