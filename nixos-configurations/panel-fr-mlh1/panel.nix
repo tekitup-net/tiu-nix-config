@@ -29,7 +29,7 @@ let
   };
 in
 {
-  # README.md of provision-fr-mlh1 uses it to find whose an address was, for an abuse report.
+  # The README of tekitup-net/provision uses it to find whose an address was, for an abuse report.
   environment.systemPackages = [ pkgs.sqlite ];
 
   # What the members use instead of Proxmox, our own panel: https://github.com/tekitup-net/pve-panel
@@ -47,7 +47,7 @@ in
       DB_PATH = "/var/lib/pve-panel/panel.db";
       PANEL_NAME = "TekitUp";
       BRANDING_DIR = pkgs.linkFarm "panel-branding" {
-        "logo.png" = ./logo.png; # its own copy: a change of the website must not restart the panel
+        "logo.png" = "${pkgs.callPackage ../web-fr-mlh1/source.nix { }}/site/assets/favicon.png";
       };
       PANEL_PUBLIC_URL = "https://${url}";
       ADMIN_PUBLIC_URL = "https://admin.${url}"; # passkeys are tied to this name
