@@ -12,17 +12,17 @@ let
   proxmox = pkgs.writeText "proxmox.py" ''
     import sys
     from http.server import ThreadingHTTPServer
-    sys.path.insert(0, "${source}")
-    import provision as p, test_provision
+    sys.path[:0] = ["${source}", "${source}/provision"]
+    import machine, settings, test_provision
 
     class Server(ThreadingHTTPServer):
         late = property(lambda _: None, lambda *_: None)  # here, the list is never late
 
     s = Server(("", 8006), test_provision.Proxmox)
     s.calls, s.broken, s.exitstatus = [], [], "OK"
-    s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(p.BLOCKED)}]
-    s.nodes = [{"node": n, "status": "online", "mem": 2**30, "maxmem": 64 * 2**30} for n in p.NODES]
-    s.vms = {1000: {"vmid": 1000, "node": p.NODES[0], "name": "ada", "tags": p.owner_tag("ada@epitech.eu"), "status": "running", "pool": p.POOL,
+    s.group = [{"type": "out", "action": "DROP", "enable": 1, "dest": ",".join(settings.BLOCKED)}]
+    s.nodes = [{"node": n, "status": "online", "mem": 2**30, "maxmem": 64 * 2**30} for n in settings.NODES]
+    s.vms = {1000: {"vmid": 1000, "node": settings.NODES[0], "name": "ada", "tags": machine.owner_tag("ada@epitech.eu"), "status": "running", "pool": settings.POOL,
                     "maxdisk": 64 * 2**30, "rules": [], "ipset": None, "options": {}, "config": {"cores": 8, "virtio0": "x,size=64G", "net0": "virtio=BC:24:11:00:00:01,firewall=1"}}}
     s.serve_forever()
   '';
@@ -110,6 +110,12 @@ pkgs.testers.runNixOSTest {
     outside.wait_for_open_port(22)
     outside.wait_for_open_port(8006)
     provision.wait_for_unit("multi-user.target")
+
+    # The panel runs an order with the words it takes, and nothing else.
+    order = "runuser -u pve-panel -- env SSH_ORIGINAL_COMMAND=\"{}\" ${pkgs.python3}/bin/python3 -I ${../nixos-configurations/panel-fr-mlh1/provisioning.py} 2>&1"
+    for words in ("", "drop", "students now", "changes SELECT", "assign x ada@epitech.eu", "resized 1 2", "runner-failed 1", "linked 1"):
+        assert outside.fail(order.format(words)).startswith("refused: assign VMID EMAIL, changes, "), words
+    assert outside.succeed(order.format("students")).split() == ["ada@epitech.eu", "bob@epitech.eu"]
     provision.succeed("cp -r ${source} /tmp/source && cd /tmp/source && ${python} -m unittest 2>&1")
 
     def sql(query):
@@ -123,10 +129,10 @@ pkgs.testers.runNixOSTest {
     provision.fail("systemctl is-failed provision")
     assert sql("SELECT * FROM vms") == []
 
-    provision.succeed("""cd /tmp/source && ${python} -c '
-    import provision as p
-    d = p.open_database("/tmp/infra.db")
-    d.execute("INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)", (p.user_id("ada@epitech.eu"), "10.40.20.1", "2a0c:b641:891:1::a", p.NODES[0], 1000))
+    provision.succeed("""cd /tmp/source/provision && ${python} -c '
+    import ledger, settings
+    d = ledger.open_database("/tmp/infra.db")
+    d.execute("INSERT INTO assignments (user_id, ipv4_address, ipv6_address, node, vmid) VALUES (?, ?, ?, ?, ?)", (ledger.key("ada@epitech.eu"), "10.40.20.1", "2a0c:b641:891:1::a", settings.NODES[0], 1000))
     d.commit()'
     install -d -m 700 -o provision -g provision /var/lib/provision # in production, the persistence does it
     install -m 600 -o provision -g provision /tmp/infra.db /var/lib/provision/

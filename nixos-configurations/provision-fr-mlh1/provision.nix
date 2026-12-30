@@ -25,7 +25,8 @@ in
     unitConfig.ConditionPathExists = "/var/lib/provision/infra.db";
     environment.PVE_CA = "${./pve-ca.pem}";
     serviceConfig = {
-      ExecStart = "${pkgs.python3}/bin/python3 -I -u ${./provision.py}";
+      # Python runs the __main__.py of this folder, and finds the other files next to it.
+      ExecStart = "${pkgs.python3}/bin/python3 -I -u ${./provision}";
       LoadCredential = map (name: "${name}:${config.sops.secrets.${name}.path}") secrets;
       User = "provision";
       StateDirectory = "provision";

@@ -4,7 +4,13 @@ A student signs in to <https://panel.tekitup.net> with their Epitech account. Wi
 this service gives them the VM they already have, or lets them choose a system in the panel, with their
 public SSH keys if they want, and creates their VM with it.
 
-- `provision.py`: the whole service. What a VM is made of is at the top.
+- `provision/`: the service, started with `python3 provision`. Each file is one part of it:
+  - `settings.py`: what a VM is made of, and the maximums;
+  - `service.py`: the loop. It asks the panel what people want, does it, and waits for the next one who asks;
+  - `servers.py`, `runners.py`, `links.py`: what is done for a server, for a CI runner, and for two VMs that talk to each other;
+  - `machine.py`: one VM in Proxmox, with its firewall. `proxmox.py`: the API of Proxmox, and the room left on the nodes;
+  - `ledger.py`: `infra.db`, with all its SQL. `panel.py`: the orders given to the panel over SSH.
+- `test_provision.py`: `python3 -m unittest`, the whole service against a fake Proxmox and a fake panel.
 - `student-vendor.yaml`: what cloud-init does in each new VM. Copy it to the snippets of `proxmox-storage`.
 - `runner-vendor.yaml`: the same for the VM of a CI runner. Copy it there too. See *CI runners* below.
 - `update-images.sh`: downloads the systems. Run it on a node of Proxmox each month: a new VM does not upgrade
@@ -20,7 +26,7 @@ addresses, network card, size and speed.
 Each person has a quota for all their VMs together: 4 cores, 8 GB of memory and 80 GB of disk. Within it, they
 create a VM with the size they want, change its size, and delete it. The number and the addresses of a deleted VM stay
 theirs, for their next one: an old address always leads to the same person. The panel checks the quota. This service
-only checks the maximums at the top of `provision.py`, which hold even if the panel is stolen:
+only checks the maximums of `provision/settings.py`, which hold even if the panel is stolen:
 
 - at most 20 VMs erased a day, reinstalled or deleted, for everybody (`MAX_ERASED`);
 - above 380 GB of memory used on the three nodes, only first VMs are made (`MAX_MEMORY`): two nodes must be able to
@@ -119,7 +125,7 @@ is accepted before these rules, so the gateway stays reachable:
 
 ## Adding a system
 
-The same name goes in `update-images.sh`, in `SYSTEMS` of `provision.py`, and in `SYSTEMS` of our fork of the
+The same name goes in `update-images.sh`, in `SYSTEMS` of `provision/settings.py`, and in `SYSTEMS` of the
 panel, <https://github.com/tekitup-net/pve-panel>. Start it once before offering it.
 
 ## The NixOS image
