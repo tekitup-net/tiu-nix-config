@@ -262,6 +262,17 @@ pkgs.testers.runNixOSTest {
     world.succeed("ip addr add 191.96.88.3/24 dev eth1; ip addr add 2a0c:b641:890:ffff::3/64 dev eth1")
     wait_ring("key1 None fr-par1 is back", "key2 None fr-par1 is back")
 
+    # Everything answers, but late: the traffic takes another way. Worth a notification, and nothing rings.
+    world.succeed("tc qdisc add dev eth1 root netem delay 60ms")
+    wait("RED **Latency to fr-par1 (IPv4)**: over 20 ms")
+    wait("RED **Latency to fr-mrs1 (IPv6)**: over 50 ms")
+    world.succeed("tc qdisc del dev eth1 root")
+    wait("GREEN **Latency to fr-par1 (IPv4)**")
+    wait("GREEN **Latency to fr-mrs1 (IPv6)**")
+    assert "not answering ping" not in world.succeed("grep -h Latency /tmp/posts"), "slow, not down"
+    assert len(rings()) > len(rung) and all(" None " in ring and "roblem" in ring for ring in rings()[len(rung):]), rings()
+    rung = rings()
+
     # Mulhouse is cut off: de-dus1 rings, the NOC sees everything down but stays quiet.
     world.succeed("ip addr del 191.96.88.2/24 dev eth1; ip addr del 191.96.88.64/24 dev eth1")
     noc.block()
