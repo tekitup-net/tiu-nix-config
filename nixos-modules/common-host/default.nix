@@ -7,9 +7,11 @@
 }:
 let
   cfg = config.tiu.commonHost;
-  fail2banPrefixHelper = pkgs.writeScriptBin "fail2ban-nft-prefix" ''
-    #!${pkgs.fail2ban}/bin/fail2ban-python
-    ${builtins.readFile ./nftables-prefix.py}
+  fail2banPrefix = pkgs.callPackage ./fail2ban-nftables-prefix.nix { };
+  fail2banPrefixHelper = pkgs.runCommand "fail2ban-nft-prefix" { } ''
+    mkdir -p $out/bin
+    { echo '#!${pkgs.fail2ban}/bin/fail2ban-python'; cat ${fail2banPrefix}/nftables-prefix.py; echo; } > $out/bin/fail2ban-nft-prefix
+    chmod +x $out/bin/fail2ban-nft-prefix
   '';
   fail2banWithPrefixAction = pkgs.symlinkJoin {
     name = "fail2ban-with-prefix-action";
@@ -18,7 +20,7 @@ let
       fail2banPrefixHelper
     ];
     postBuild = ''
-      install -Dm0444 ${./nftables-prefix.conf} \
+      install -Dm0444 ${fail2banPrefix}/nftables-prefix.conf \
         "$out/etc/fail2ban/action.d/nftables-prefix.conf"
       rm "$out/etc/fail2ban/filter.d/sshd.conf"
       substitute ${pkgs.fail2ban}/etc/fail2ban/filter.d/sshd.conf \
