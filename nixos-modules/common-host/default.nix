@@ -33,6 +33,7 @@ let
 in
 {
   imports = [
+    ./ssh-limits.nix
     inputs.sops-nix.nixosModules.sops
     inputs.disko.nixosModules.disko
     inputs.srvos.nixosModules.server
@@ -221,9 +222,8 @@ in
         rejectPackets = true;
         # checkReversePath = "loose";
         checkReversePath = false;
-        allowedTCPPorts = [
-          179
-        ];
+        # BGP: only on the machines that speak it.
+        allowedTCPPorts = lib.optional config.services.bird.enable 179;
       };
     };
 

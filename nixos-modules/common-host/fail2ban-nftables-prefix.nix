@@ -4,6 +4,6 @@
 fetchFromGitHub {
   owner = "tekitup-net";
   repo = "fail2ban-nftables-prefix";
-  rev = "f2783561c7f1086a361db28e5c3f61d529e2202e";
-  hash = "sha256-HlYbSX6Eiqzo8Agw+kSRhZJre5lwnlndkj5/MIO0GfY=";
+  rev = "7570ed9ccbf914dc71e2219c21bbf9ec61a332bc";
+  hash = "sha256-uA6rXmY2PQq3ULGzoA9Z2x9pmNxlPZBOkDdhQkP7wZ0=";
 }
