@@ -6,16 +6,16 @@
 }:
 buildNpmPackage rec {
   pname = "pve-panel";
-  version = "2.1.0";
+  version = "2.2.0";
 
   # Our own panel (TypeScript, NestJS, React). It started from pve-panel 1.17.0 and no longer follows it.
   src = fetchFromGitHub {
     owner = "tekitup-net";
     repo = "pve-panel";
-    rev = "09d01557cc214779b3ad902ae7a1af7283ea7f05";
-    hash = "sha256-/8Krs+aCQvbfrVZwEjiHPAkplmuqRGCiBHz6pPdQZa0=";
+    rev = "01922595451a526b839bdeff91f9e626b4c38dd3";
+    hash = "sha256-php0SUt24owSANQN2PlenUmZaBu9+lj9clYfBvibCoU=";
   };
-  npmDepsHash = "sha256-BNuRzoUG1vW0rG7829eujoH0dl5M6/8XHIrCY4qqSCk=";
+  npmDepsHash = "sha256-eRPpdm5iE0v9HPPUDKrtlZcz/RjK5cT+bHvYMaB0Qvc=";
 
   nodejs = nodejs_24;
   nativeBuildInputs = [ makeWrapper ];
