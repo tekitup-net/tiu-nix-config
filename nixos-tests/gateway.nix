@@ -16,6 +16,7 @@ pkgs.testers.runNixOSTest {
 
   nodes.gateway = {
     imports = [ ../nixos-configurations/gateway-fr-mlh1/gateway.nix ];
+    networking.nftables.enable = true; # as on every machine of ours: the limit for one visitor is written for it
     networking.interfaces.eth1.ipv6.addresses = [
       {
         address = "2a0c:b641:891:1::ffff";
@@ -42,6 +43,13 @@ pkgs.testers.runNixOSTest {
       443
       8080
     ];
+    # Over UDP, the server says again what it hears.
+    networking.firewall.allowedUDPPorts = [ 5000 ];
+    systemd.services.echo = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.socat}/bin/socat UDP6-LISTEN:5000,fork,reuseaddr EXEC:cat";
+    };
+    environment.systemPackages = [ pkgs.netcat ];
     services.openssh.enable = true;
     systemd.tmpfiles.rules = [ "d /srv 0755 nginx nginx -" ];
     services.nginx = {
@@ -130,6 +138,20 @@ pkgs.testers.runNixOSTest {
           # Port 22 of the gateway is its own SSH, not the one of the student.
           assert gateway.succeed("ss -ltnp 'sport = :22' | grep -c nginx || true").strip() == "0"
           assert gateway.succeed("journalctl -u gateway-lists --no-pager | grep -c 'left out'").strip() == "6"
+
+      with subtest("a UDP port leads to the server, and one visitor does not take all of its conversations"):
+          panel("blog.sites.example ${student}\\n", "20001 ${student} 22\\n20010 ${student} 5000 udp\\n")
+          said = lambda machine: machine.succeed("(echo hello | nc -u -w 2 ${v4} 20010) || true").strip()
+          visitor.wait_until_succeeds("echo hello | nc -u -w 2 ${v4} 20010 | grep -q hello", timeout=20)
+          # 60 conversations at once from one address: 32 at most get to the server.
+          visitor.succeed("for i in $(seq 60); do (echo hello | nc -u -w 4 ${v4} 20010 > /tmp/udp$i 2>/dev/null &); done; sleep 6")
+          answered = int(visitor.succeed("cat /tmp/udp* | grep -c hello || true"))
+          assert 0 < answered <= 32, answered
+          assert said(visitor) == "", "one more from the same address"
+          assert said(student) == "hello", "somebody else still gets in"
+          # The same rule for TCP and for IPv6, not played here.
+          assert gateway.succeed("nft list chain inet gateway-visitors input | grep -c 'ct count over'").strip() == "4"
+          assert status("blog.sites.example") == "200" and banner(20001) == "SSH-2.0"
 
       with subtest("the panel does not answer: everything stays"):
           student.succeed("rm /srv/ports")

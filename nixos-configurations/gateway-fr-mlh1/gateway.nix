@@ -171,4 +171,28 @@ in
       }
     ];
   };
+
+  # One visitor has so many conversations at once, a /64 of IPv6 being one visitor. Without this, one address
+  # fills the 128 conversations of a UDP port, or every connection of nginx, and nobody else gets in. Looked
+  # at before the firewall. A school behind one address shares these numbers: they are wide on purpose.
+  networking.nftables.tables.gateway-visitors = {
+    family = "inet";
+    content =
+      let
+        ports = "${toString first}-${toString last}";
+      in
+      ''
+        set udp4 { type ipv4_addr; flags dynamic; size 65535; }
+        set udp6 { type ipv6_addr; flags dynamic; size 65535; }
+        set tcp4 { type ipv4_addr; flags dynamic; size 65535; }
+        set tcp6 { type ipv6_addr; flags dynamic; size 65535; }
+        chain input {
+          type filter hook input priority -10;
+          udp dport ${ports} ct state new add @udp4 { ip saddr ct count over 32 } drop
+          udp dport ${ports} ct state new add @udp6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 32 } drop
+          tcp dport { 80, 443, ${ports} } ct state new add @tcp4 { ip saddr ct count over 256 } drop
+          tcp dport { 80, 443, ${ports} } ct state new add @tcp6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 256 } drop
+        }
+      '';
+  };
 }
