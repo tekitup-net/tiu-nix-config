@@ -137,6 +137,11 @@ in
           url = "https://github.com/tekitup-net/tiu-nix-config.git";
         }
       ];
+      # A commit is deployed only when one of us two signed it: without this, whoever can write to the repository
+      # on GitHub is root on every machine. A commit made on the website of GitHub is not signed by us: refused too.
+      # The key of vmbr0 ends on 10 October 2027: its new copy must be here before, in a commit signed in time.
+      gpgPublicKeyPaths = [ "${./commit-signers/vmbr0.asc}" ];
+      sshAllowedSignersPath = "${./commit-signers/allowed_signers}";
     };
 
     environment.systemPackages = [
