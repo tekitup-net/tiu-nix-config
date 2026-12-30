@@ -6,23 +6,23 @@
 }:
 buildNpmPackage rec {
   pname = "pve-panel";
-  version = "1.17.0";
+  version = "2.0.0";
 
-  # Our fork: the branch next is the panel in TypeScript (NestJS, React), made from the release above.
+  # Our own panel (TypeScript, NestJS, React). It started from pve-panel 1.17.0 and no longer follows it.
   src = fetchFromGitHub {
     owner = "tekitup-net";
     repo = "pve-panel";
-    rev = "7c3d530d5537af5e6fc5353a00ef4ce60776ea5e";
-    hash = "sha256-Dcij5BUgTnV8YxUp4KrjisaIjnaJ5/9/KGW6ndYFk8s=";
+    rev = "9a2cbd88e91745a7e4e50642d833f6e7872b95f5";
+    hash = "sha256-Bmw2VJ1Mw1Md58ooYuyv/E8l/pN2QAI9yXVwDbKm++A=";
   };
-  npmDepsHash = "sha256-+ExQ+2Is0CmnIUqVB5ltjkBSYgOI0DGXx4tDodWioCk=";
+  npmDepsHash = "sha256-5AH8STYhJ9Mtzdl4aZ/FoY+6WtuVjy2MxjKAXDvXUCc=";
 
   nodejs = nodejs_24;
   nativeBuildInputs = [ makeWrapper ];
 
   postInstall = ''
     makeWrapper ${nodejs}/bin/node $out/bin/pve-panel \
-      --set PANEL_VERSION ${version}-tekitup \
+      --set PANEL_VERSION ${version} \
       --set PANEL_COMMIT ${src.rev} \
       --add-flags "--disable-warning=ExperimentalWarning $out/lib/node_modules/pve-panel/dist/main.js"
   '';
