@@ -11,7 +11,7 @@ let
   ];
 in
 {
-  # README.md of provision-fr-mlh1 uses it to find whose an address was, for an abuse report.
+  # The README of the service uses it to find whose an address was, for an abuse report.
   environment.systemPackages = [ pkgs.sqlite ];
 
   # Creates and reinstalls the VMs of the students, see README.md.
@@ -26,7 +26,7 @@ in
     environment.PVE_CA = "${./pve-ca.pem}";
     serviceConfig = {
       # Python runs the __main__.py of this folder, and finds the other files next to it.
-      ExecStart = "${pkgs.python3}/bin/python3 -I -u ${./provision}";
+      ExecStart = "${pkgs.python3}/bin/python3 -I -u ${pkgs.callPackage ./source.nix { }}/provision";
       LoadCredential = map (name: "${name}:${config.sops.secrets.${name}.path}") secrets;
       User = "provision";
       StateDirectory = "provision";

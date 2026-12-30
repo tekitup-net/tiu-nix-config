@@ -3,7 +3,7 @@
 # a student gets the VM they have, another one a new VM, and a reinstallation keeps its number.
 let
   inherit (pkgs) lib;
-  source = ../nixos-configurations/provision-fr-mlh1;
+  source = pkgs.callPackage ../nixos-configurations/provision-fr-mlh1/source.nix { };
   python = "${pkgs.python3}/bin/python3 -B";
   keys = pkgs.runCommand "keys" { } ''
     mkdir $out
