@@ -16,6 +16,8 @@ else:
     first, last, seen = int(rest[0]), int(rest[1]), set()
 
 for line in sys.stdin:
+    if not line.strip():
+        continue  # no port at all is one empty line, not a wrong one
     try:
         words = line.split()
         address = ipaddress.ip_address(words[1])
