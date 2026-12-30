@@ -36,7 +36,7 @@ let
   };
 in
 {
-  # Keeps the NetFlow of OPNsense, to find the VM behind an abuse report. See README.md.
+  # Keeps the NetFlow of OPNsense, to find the VM behind an abuse report: `flows --help`.
   systemd.services.flows = {
     description = "Connections of the student VMs, from OPNsense";
     wantedBy = [ "multi-user.target" ];

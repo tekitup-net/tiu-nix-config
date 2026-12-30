@@ -228,7 +228,7 @@ pkgs.testers.runNixOSTest {
     panel.wait_for_unit("nginx.service")
     panel.wait_for_open_port(3001)
     panel.wait_for_open_port(8006)
-    panel.succeed("sqlite3 --version")  # the abuse procedure in the README of provision-fr-mlh1
+    panel.succeed("sqlite3 --version")  # the abuse procedure in the README of tekitup-net/provision
 
     def call(machine, who, method, url, body=None, options=""):
         data = f"-H 'content-type: application/json' -d '{json.dumps(body)}'" if body is not None else ""

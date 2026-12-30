@@ -14,7 +14,7 @@ in
   # The README of the service uses it to find whose an address was, for an abuse report.
   environment.systemPackages = [ pkgs.sqlite ];
 
-  # Creates and reinstalls the VMs of the students, see README.md.
+  # Creates and reinstalls the VMs of the students, see https://github.com/tekitup-net/provision.
   systemd.services.provision = {
     description = "VMs of the TekitUp students";
     wantedBy = [ "multi-user.target" ];
