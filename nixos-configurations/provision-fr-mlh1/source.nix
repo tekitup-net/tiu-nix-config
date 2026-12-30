@@ -3,6 +3,6 @@
 fetchFromGitHub {
   owner = "tekitup-net";
   repo = "provision";
-  rev = "7f43eeb43cf0c77b1c131ede2bac706af359c0ed";
+  rev = "1e23880f96e66e5d2a97aae079eeb7ca3fb2af64";
   hash = "sha256-UmkhBKImJ8ayBYQ8PWZE7AN68kT+UiElkMrdJBIPl/s=";
 }
