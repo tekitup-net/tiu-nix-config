@@ -58,11 +58,10 @@ in
       PORTS_HOST = "191.96.88.70"; # Ports: a port of this address of the gateway for a port of a server
       SUPPORT_EMAIL = "support@tekitup.net"; # Support requests: who gets an email when a person writes one
       # The rights of this token are the real limit of what the panel can do: see, start,
-      # stop, console and snapshots, on the pool below. provision-fr-mlh1 creates and deletes the VMs.
+      # stop, console and snapshots, on the pool "customers". provision-fr-mlh1 creates and deletes the VMs.
       PVE_URL = "https://10.30.10.212:8006"; # HV-MUL-TIU-ISLAND, it answers for the whole cluster
       PVE_CA_FILE = "${../provision-fr-mlh1/pve-ca.pem}";
       PVE_TOKEN_ID = "panel@pve!panel";
-      PVE_POOL = "customers";
       INITIAL_ADMIN_EMAIL = "noc@tekitup.net";
       INITIAL_ADMIN_REQUIRE_2FA = "true";
       # The students sign in with the Microsoft application that Proxmox uses, from the
