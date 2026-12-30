@@ -2,7 +2,7 @@
 let
   # A mistake in geofeed.txt fails the build: the machine keeps serving the old file.
   geofeed = pkgs.runCommand "geofeed" { nativeBuildInputs = [ pkgs.python3Minimal ]; } ''
-    python3 ${./check-geofeed.py} ${./geofeed.txt}
+    python3 ${pkgs.callPackage ../noc-fr-mlh1/source.nix { }}/check-geofeed.py ${./geofeed.txt}
     install -D ${./geofeed.txt} $out/geofeed.txt
   '';
 in

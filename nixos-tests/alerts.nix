@@ -2,7 +2,7 @@
 # The alerts end to end: one node plays the routers, the Internet, Discord and Bark, and
 # breaks things one after the other.
 let
-  scripts = ../nixos-configurations/noc-fr-mlh1;
+  scripts = pkgs.callPackage ../nixos-configurations/noc-fr-mlh1/source.nix { };
   certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=tekitup.net \

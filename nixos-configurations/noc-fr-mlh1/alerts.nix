@@ -6,14 +6,8 @@
 }:
 let
   onlyMulhouse = config.tiu.alerts.onlyMulhouse;
-  # weathermap.py too: it knows the links and reads the counters.
-  scripts = lib.fileset.toSource {
-    root = ./.;
-    fileset = lib.fileset.unions [
-      ./alerts.py
-      ./weathermap.py
-    ];
-  };
+  # alerts.py imports weathermap.py, next to it: it knows the links and reads the counters.
+  scripts = pkgs.callPackage ./source.nix { };
 in
 {
   options.tiu.alerts.onlyMulhouse = lib.mkEnableOption "only watching Mulhouse, from outside, and ringing phones";

@@ -5,7 +5,7 @@ let
     name = "flows";
     runtimeInputs = [ pkgs.nfdump ];
     runtimeEnv.PYTHONTZPATH = "${pkgs.tzdata}/share/zoneinfo";
-    text = ''exec ${pkgs.python3}/bin/python3 ${./flows.py} "$@"'';
+    text = ''exec ${pkgs.python3}/bin/python3 ${pkgs.callPackage ../noc-fr-mlh1/source.nix { }}/flows.py "$@"'';
   };
   hardening = {
     User = "flows";

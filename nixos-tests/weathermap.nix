@@ -48,7 +48,7 @@ pkgs.testers.runNixOSTest {
     import re
 
     start_all()
-    noc.succeed("${pkgs.python3Minimal}/bin/python3 ${../nixos-configurations/noc-fr-mlh1/weathermap.py} --self-test")
+    noc.succeed("${pkgs.python3Minimal}/bin/python3 ${pkgs.callPackage ../nixos-configurations/noc-fr-mlh1/source.nix { }}/weathermap.py --self-test")
     router.wait_for_unit("prometheus-node-exporter.service")
 
     # About 1.16 Mbit/s each way: 100 pings of 1442 bytes per second.

@@ -8,7 +8,7 @@
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
     serviceConfig = {
-      ExecStart = "${pkgs.python3Minimal}/bin/python3 -I ${./weathermap.py} /run/weathermap";
+      ExecStart = "${pkgs.python3Minimal}/bin/python3 -I ${pkgs.callPackage ./source.nix { }}/weathermap.py /run/weathermap";
       User = "weathermap";
       Restart = "always";
       RestartSec = 10;
