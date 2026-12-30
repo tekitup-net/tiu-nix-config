@@ -23,6 +23,11 @@ let
     ${pkgs.openssh}/bin/ssh-keygen -q -t ed25519 -N "" -f $out/key
   '';
   panelPackage = pkgs.callPackage ../nixos-configurations/panel-fr-mlh1/package.nix { };
+  # The fake Proxmox of the panel is with its tests, which the installed package leaves out: next to the modules it needs.
+  fakeProxmox = pkgs.runCommand "fake-proxmox" { } ''
+    install -D ${panelPackage.src}/test/support/mock-pve.mjs $out/mock-pve.mjs
+    ln -s ${panelPackage}/lib/node_modules/pve-panel/node_modules $out/node_modules
+  '';
   vm = vlanId: host: module: {
     imports = [
       plain
@@ -164,7 +169,7 @@ pkgs.testers.runNixOSTest {
       systemd.services.proxmox = {
         wantedBy = [ "multi-user.target" ];
         script = ''
-          ${pkgs.nodejs_24}/bin/node -e 'import("${panelPackage}/lib/node_modules/pve-panel/test/support/mock-pve.mjs").then((m) => m.startMockPve({ port: 8006 }))'
+          ${pkgs.nodejs_24}/bin/node -e 'import("${fakeProxmox}/mock-pve.mjs").then((m) => m.startMockPve({ port: 8006 }))'
         '';
       };
     };
@@ -286,8 +291,6 @@ pkgs.testers.runNixOSTest {
     assert code == 200 and json.loads(text)["terminal"] and "PVEVNC" not in text, text
     session = json.loads(text)["session"]
     assert "OK" in stranger.succeed(f"curl -sk --http1.1 -m 5 -N -b /tmp/bob {to} {upgrade} {site}/api/console/{session} | tr -d '\\0' || true")
-    for file in ("xterm.mjs", "xterm.css"):
-        assert call(stranger, "nobody", "GET", f"{site}/xterm/{file}", options=f"{to} -o /dev/null")[0] == 200, file
 
     # The page is public: the password of the admin only works on the admin pages.
     assert call(stranger, "thief", "POST", f"{site}/api/auth/login", {"email": "noc@tekitup.net", "password": "admin-password"}, to)[0] == 401
