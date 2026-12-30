@@ -4,6 +4,7 @@
 let
   inherit (pkgs) lib;
   source = pkgs.callPackage ../nixos-configurations/provision-fr-mlh1/source.nix { };
+  orders = "${(pkgs.callPackage ../nixos-configurations/panel-fr-mlh1/package.nix { }).src}/machines/provisioning.py";
   python = "${pkgs.python3}/bin/python3 -B";
   keys = pkgs.runCommand "keys" { } ''
     mkdir $out
@@ -59,7 +60,7 @@ pkgs.testers.runNixOSTest {
         extraConfig = ''
           HostKey /etc/ssh/host
           Match User pve-panel
-            ForceCommand ${pkgs.python3}/bin/python3 -I ${../nixos-configurations/panel-fr-mlh1/provisioning.py}
+            ForceCommand ${pkgs.python3}/bin/python3 -I ${orders}
         '';
       };
       environment.etc."ssh/host" = {
@@ -112,7 +113,7 @@ pkgs.testers.runNixOSTest {
     provision.wait_for_unit("multi-user.target")
 
     # The panel runs an order with the words it takes, and nothing else.
-    order = "runuser -u pve-panel -- env SSH_ORIGINAL_COMMAND=\"{}\" ${pkgs.python3}/bin/python3 -I ${../nixos-configurations/panel-fr-mlh1/provisioning.py} 2>&1"
+    order = "runuser -u pve-panel -- env SSH_ORIGINAL_COMMAND=\"{}\" ${pkgs.python3}/bin/python3 -I ${orders} 2>&1"
     for words in ("", "drop", "students now", "changes SELECT", "assign x ada@epitech.eu", "resized 1 2", "runner-failed 1", "linked 1"):
         assert outside.fail(order.format(words)).startswith("refused: assign VMID EMAIL, changes, "), words
     assert outside.succeed(order.format("students")).split() == ["ada@epitech.eu", "bob@epitech.eu"]

@@ -32,7 +32,7 @@ in
   # README.md of provision-fr-mlh1 uses it to find whose an address was, for an abuse report.
   environment.systemPackages = [ pkgs.sqlite ];
 
-  # What the students use instead of Proxmox: https://github.com/sebastianflint/pve-panel
+  # What the members use instead of Proxmox, our own panel: https://github.com/tekitup-net/pve-panel
   # The admin pages are at https://admin.panel.tekitup.net, behind nginx like the pages of the students:
   # an admin needs no SSH account on this machine. Every admin signs in with a second factor.
   systemd.services.pve-panel = {
@@ -127,10 +127,11 @@ in
   };
   users.groups.pve-panel = { };
 
-  # provision-fr-mlh1 asks who has no VM and gives them one. Its key can do nothing else.
+  # provision-fr-mlh1 asks who has no VM and gives them one. Its key can do nothing else than the orders of this script,
+  # which is in the repository of the panel, next to the tables it reads.
   services.openssh.extraConfig = lib.mkAfter ''
     Match User pve-panel
-      ForceCommand ${pkgs.python3}/bin/python3 -I ${./provisioning.py}
+      ForceCommand ${pkgs.python3}/bin/python3 -I ${(pkgs.callPackage ./package.nix { }).src}/machines/provisioning.py
       DisableForwarding yes
       PermitTTY no
       PermitUserRC no

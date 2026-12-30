@@ -8,6 +8,8 @@
 let
   first = 20000;
   last = 20999;
+  # How to read what the panel answers is in the repository of the panel, with the code that answers.
+  lists = "${(pkgs.callPackage ../panel-fr-mlh1/package.nix { }).src}/machines/gateway-lists.py";
   update = pkgs.writeShellApplication {
     name = "gateway-lists";
     runtimeInputs = [
@@ -17,10 +19,10 @@ let
     ];
     # The panel only answers our IPv6 address. When it does not answer, everything stays as it is.
     text = ''
-      sites=$(curl -fsS6 --max-time 20 "$PANEL/sites" | python3 -I ${./lists.py} sites "$DOMAIN" "$PREFIX")
+      sites=$(curl -fsS6 --max-time 20 "$PANEL/sites" | python3 -I ${lists} sites "$DOMAIN" "$PREFIX")
       answer=$(curl -fsS6 --max-time 20 "$PANEL/ports")
-      ports=$(python3 -I ${./lists.py} ports ${toString first} ${toString last} "$PREFIX" <<< "$answer")
-      udp=$(python3 -I ${./lists.py} udp ${toString first} ${toString last} "$PREFIX" <<< "$answer")
+      ports=$(python3 -I ${lists} ports ${toString first} ${toString last} "$PREFIX" <<< "$answer")
+      udp=$(python3 -I ${lists} udp ${toString first} ${toString last} "$PREFIX" <<< "$answer")
       new=$(printf '%s\n#\n%s\n#\n%s' "$sites" "$ports" "$udp")
       [ "$new" != "$(cat /run/gateway/loaded 2>/dev/null)" ] || exit 0
       # UDP is not for nginx: each reload would cut every conversation in course, so that a new website of one
