@@ -148,6 +148,13 @@ in
     recommendedTlsSettings = true;
     virtualHosts.${url} = site 3000;
     virtualHosts."admin.${url}" = site 3001;
+    # A name that is none of ours gets no answer. Without this, nginx gives it its first site in the alphabet: the
+    # administration.
+    virtualHosts."_" = {
+      default = true;
+      rejectSSL = true;
+      locations."/".return = "444";
+    };
     # The students used Proxmox itself before, at this address.
     virtualHosts."pve.tekitup.net" = {
       enableACME = true;
