@@ -1,7 +1,8 @@
 """Reads what the panel answers and writes what nginx may follow, leaving out every line that is not a server of a student.
 
 lists.py sites DOMAIN PREFIX < "name address" lines         > "name address;" lines, for a map
-lists.py ports FIRST LAST PREFIX < "port address target"    > one server block for each port
+lists.py ports FIRST LAST PREFIX < "port address target [udp|both]"  > one server block of nginx for each TCP port
+lists.py udp FIRST LAST PREFIX   < the same lines                     > "port address target" for each UDP port
 """
 import ipaddress
 import re
@@ -27,12 +28,16 @@ for line in sys.stdin:
                 raise ValueError
             print(f"{host} {address};")
         else:
-            port, _, target = words
+            # Three words are TCP: what the panel said before it knew UDP.
+            port, _, target, proto = words if len(words) == 4 else (*words, "tcp")
             port, target = int(port), int(target)
             # nginx refuses to start with the same port twice.
-            if not (first <= port <= last and 0 < target < 65536) or port in seen:
+            if not (first <= port <= last and 0 < target < 65536) or port in seen or proto not in ("tcp", "udp", "both"):
                 raise ValueError
             seen.add(port)
-            print(f"server {{ listen {port}; listen [::]:{port}; proxy_pass [{address}]:{target}; }}")
+            if kind == "ports" and proto != "udp":
+                print(f"server {{ listen {port}; listen [::]:{port}; proxy_pass [{address}]:{target}; }}")
+            if kind == "udp" and proto != "tcp":
+                print(f"{port} {address} {target}")
     except (ValueError, IndexError):
         print(f"line left out: {line.strip()[:100]!r}", file=sys.stderr)

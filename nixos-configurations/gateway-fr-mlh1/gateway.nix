@@ -2,7 +2,8 @@
 # - websites: NAME.app.tekitup.fr leads here, and ports 80 and 443 go on to the server that has the name in the
 #   panel ("Websites"). HTTPS is not opened: the certificate is on the server of the student, who asks Let's
 #   Encrypt for it through here like anywhere;
-# - ports: a port from 20000 to 20999 goes on, as it is, to the port of the server that has it in the panel ("Ports").
+# - ports: a port from 20000 to 20999 goes on, as it is, to the port of the server that has it in the panel ("Ports"),
+#   over TCP by nginx, over UDP by one socat for each port.
 { pkgs, ... }:
 let
   first = 20000;
@@ -17,9 +18,29 @@ let
     # The panel only answers our IPv6 address. When it does not answer, everything stays as it is.
     text = ''
       sites=$(curl -fsS6 --max-time 20 "$PANEL/sites" | python3 -I ${./lists.py} sites "$DOMAIN" "$PREFIX")
-      ports=$(curl -fsS6 --max-time 20 "$PANEL/ports" | python3 -I ${./lists.py} ports ${toString first} ${toString last} "$PREFIX")
-      new=$(printf '%s\n#\n%s' "$sites" "$ports")
+      answer=$(curl -fsS6 --max-time 20 "$PANEL/ports")
+      ports=$(python3 -I ${./lists.py} ports ${toString first} ${toString last} "$PREFIX" <<< "$answer")
+      udp=$(python3 -I ${./lists.py} udp ${toString first} ${toString last} "$PREFIX" <<< "$answer")
+      new=$(printf '%s\n#\n%s\n#\n%s' "$sites" "$ports" "$udp")
       [ "$new" != "$(cat /run/gateway/loaded 2>/dev/null)" ] || exit 0
+      # UDP is not for nginx: each reload would cut every conversation in course, so that a new website of one
+      # person would throw the players out of the game server of another. One process for each port instead,
+      # started, changed and stopped alone.
+      while read -r port address target; do
+        [ -n "$port" ] || continue
+        want=$(printf 'ADDRESS=%s\nTARGET=%s' "$address" "$target")
+        [ "$want" != "$(cat "/run/gateway/udp/$port" 2>/dev/null)" ] || continue
+        printf '%s\n' "$want" > "/run/gateway/udp/$port"
+        systemctl restart "gateway-udp@$port"
+      done <<< "$udp"
+      for file in /run/gateway/udp/*; do
+        [ -e "$file" ] || continue
+        port=$(basename "$file")
+        grep -q "^$port " <<< "$udp" || {
+          systemctl stop "gateway-udp@$port"
+          rm -f "$file"
+        }
+      done
       printf '%s\n' "$sites" > /run/gateway/sites.map.new
       printf '%s\n' "$ports" > /run/gateway/ports.conf.new
       mv /run/gateway/sites.map.new /run/gateway/sites.map
@@ -86,10 +107,26 @@ in
 
   systemd.tmpfiles.rules = [
     "d /run/gateway 0755 root root -"
+    "d /run/gateway/udp 0755 root root -" # one file for each UDP port: where it leads
     # nginx starts without the names and the ports, they come a few seconds later
     "f /run/gateway/sites.map 0644 root root -"
     "f /run/gateway/ports.conf 0644 root root -"
   ];
+
+  # One UDP port, %i. Each visitor has their own conversation with the server, which sees our address.
+  systemd.services."gateway-udp@" = {
+    description = "UDP port %i of the gateway, to the server that has it in the panel";
+    serviceConfig = {
+      EnvironmentFile = "/run/gateway/udp/%i";
+      # -T: a visitor silent for two minutes is forgotten. ipv6only=0: visitors with IPv4 too.
+      # max-children: senders with made-up addresses fill this port only, not the machine.
+      ExecStart = "${pkgs.socat}/bin/socat -T 120 UDP6-LISTEN:%i,fork,reuseaddr,ipv6only=0,max-children=128 UDP6:[\${ADDRESS}]:\${TARGET}";
+      DynamicUser = true;
+      TasksMax = 160;
+      Restart = "always";
+      RestartSec = 2;
+    };
+  };
 
   systemd.services.gateway-lists = {
     description = "Ask the panel which name and which port go to which server";
@@ -119,6 +156,12 @@ in
       443
     ];
     allowedTCPPortRanges = [
+      {
+        from = first;
+        to = last;
+      }
+    ];
+    allowedUDPPortRanges = [
       {
         from = first;
         to = last;
