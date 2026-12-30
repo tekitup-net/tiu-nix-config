@@ -128,15 +128,10 @@ in
 
     services.comin = {
       enable = true;
-      # The first source whose main is ahead of what is deployed wins.
       remotes = [
         {
           name = "github";
           url = "https://github.com/tekitup-net/tiu-nix-config.git";
-        }
-        {
-          name = "origin";
-          url = "https://git.sr.ht/~albertlarsan68/tiu-nix-config";
         }
       ];
     };
