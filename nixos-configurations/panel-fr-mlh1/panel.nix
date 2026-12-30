@@ -47,7 +47,7 @@ in
       DB_PATH = "/var/lib/pve-panel/panel.db";
       PANEL_NAME = "TekitUp";
       BRANDING_DIR = pkgs.linkFarm "panel-branding" {
-        "logo.png" = ../web-fr-mlh1/website/assets/favicon.png;
+        "logo.png" = ./logo.png; # its own copy: a change of the website must not restart the panel
       };
       PANEL_PUBLIC_URL = "https://${url}";
       ADMIN_PUBLIC_URL = "https://admin.${url}"; # passkeys are tied to this name

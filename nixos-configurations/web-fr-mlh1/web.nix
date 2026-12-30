@@ -16,7 +16,7 @@ in
         serverName = "tekitup.net";
         enableACME = true;
         forceSSL = true;
-        root = ./website;
+        root = "${pkgs.callPackage ./source.nix { }}/site";
       };
       # The RIPE objects of our prefixes point to https://geofeed.tekitup.net/geofeed.txt.
       geofeed = {

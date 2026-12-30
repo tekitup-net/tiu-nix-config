@@ -200,7 +200,7 @@ pkgs.testers.runNixOSTest {
     start_all()
     web.wait_for_unit("nginx.service")
 
-    site = "${../nixos-configurations/web-fr-mlh1/website}"
+    site = "${pkgs.callPackage ../nixos-configurations/web-fr-mlh1/source.nix { }}/site"
     index = stranger.succeed(f"cat {site}/index.html")
     files = {f for f in re.findall(r'assets/[\w.-]+', index)} | {"mentions-legales.html", "statuts.html", "assets/pages.css"}
     assert len(files) >= 5, files
