@@ -17,7 +17,9 @@ let
     "summary/${servers}/?"
     "detail/${servers}/(iBGP|BGP|HE)_[A-Za-z0-9_]+"
     "(route|route_all|route_bgpmap|traceroute)/${servers}/${address}"
-    "whois/[A-Za-z0-9][A-Za-z0-9.:/_-]*"
+    # What the pages link to: a network number, an address or a prefix. Not any word, or this is an open
+    # relay to the whois of the RIPE, which stops answering an address that asks too much.
+    "whois/([Aa][Ss][0-9]{1,10}|${address})"
   ];
 
   # Menu entries of bird-lg that the rule above refuses.

@@ -130,6 +130,8 @@ pkgs.testers.runNixOSTest {
         "/traceroute/fr-par1/-h",
         "/api/",
         "/telegram/",
+        "/whois/x",
+        "/whois/-B%20somebody",
     ):
         page = get(path)
         assert "HTTP 403" in page, f"{path}: {page}"
@@ -144,7 +146,7 @@ pkgs.testers.runNixOSTest {
     outsider.wait_until_succeeds("ping -c1 191.96.88.3", timeout=60)
     outsider.fail("curl -sf -m 5 'http://191.96.88.3:8000/bird?q=show+protocols'")
 
-    codes = noc.succeed("for i in $(seq 25); do curl -sk -o /dev/null -w '%{http_code} ' https://lg.tekitup.net/whois/x; done")
+    codes = noc.succeed("for i in $(seq 25); do curl -sk -o /dev/null -w '%{http_code} ' https://lg.tekitup.net/whois/AS208674; done")
     assert "429" in codes, codes
   '';
 }
