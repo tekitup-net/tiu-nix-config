@@ -22,7 +22,8 @@ let
       sites=$(curl -fsS6 --max-time 20 "$PANEL/sites" | python3 -I ${lists} sites "$DOMAIN" "$PREFIX")
       answer=$(curl -fsS6 --max-time 20 "$PANEL/ports")
       ports=$(python3 -I ${lists} ports ${toString first} ${toString last} "$PREFIX" <<< "$answer")
-      udp=$(python3 -I ${lists} udp ${toString first} ${toString last} "$PREFIX" <<< "$answer")
+      # The lines left out are already in the journal, from the line above.
+      udp=$(python3 -I ${lists} udp ${toString first} ${toString last} "$PREFIX" <<< "$answer" 2> /dev/null)
       new=$(printf '%s\n#\n%s\n#\n%s' "$sites" "$ports" "$udp")
       [ "$new" != "$(cat /run/gateway/loaded 2>/dev/null)" ] || exit 0
       # UDP is not for nginx: each reload would cut every conversation in course, so that a new website of one

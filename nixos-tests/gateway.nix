@@ -91,8 +91,8 @@ pkgs.testers.runNixOSTest {
           student.succeed(f"printf '{sites}' > /srv/sites; printf '{ports}' > /srv/ports")
           gateway.succeed("systemctl start gateway-lists")
 
-      # nginx takes the new lists a moment after its reload.
-      until = lambda name, code: visitor.wait_until_succeeds(f"[ $({get(name)} -o /dev/null -w '%{{http_code}}') = {code} ]", timeout=20)
+      # nginx takes the new lists a moment after its reload, and an old worker may still answer once: three times in a row.
+      until = lambda name, code: visitor.wait_until_succeeds(f"for i in 1 2 3; do [ $({get(name)} -o /dev/null -w '%{{http_code}}') = {code} ] || exit 1; done", timeout=20)
 
       with subtest("nothing in the panel yet: nothing is reached, and the gateway says that it is up"):
           panel()
