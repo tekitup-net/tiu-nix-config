@@ -24,9 +24,10 @@
 
   # Through our own network, not the hoster's line, which also reaches the Internet:
   # the status page then says whether Marseille is reachable by its tunnels.
+  sops.secrets.heartbeat_url.sopsFile = ../../secrets/fr-mrs1/heartbeat.yaml;
   tiu.periodicCurl = {
     enable = true;
-    url = "https://status.tekitup.net/ext/heartbeat/pop-marseille-1/focused-northcutt-zen-cray";
+    urlFile = config.sops.secrets.heartbeat_url.path;
     interface = "vrf-inet";
   };
 

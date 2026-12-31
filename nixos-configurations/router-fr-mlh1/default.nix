@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, config, ... }:
 {
   imports = [
     inputs.self.diskoConfigurations.router-fr-mlh1
@@ -15,9 +15,10 @@
     secretFile = ../../secrets/router-fr-mlh1/secrets.yaml;
   };
 
+  sops.secrets.heartbeat_url.sopsFile = ../../secrets/router-fr-mlh1/heartbeat.yaml;
   tiu.periodicCurl = {
     enable = true;
-    url = "https://status.tekitup.net/ext/heartbeat/router-mulhouse:confident-nightingale-gallant-jepsen";
+    urlFile = config.sops.secrets.heartbeat_url.path;
   };
 
   tiu.networkFabric = {

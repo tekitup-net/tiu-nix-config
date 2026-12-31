@@ -75,6 +75,7 @@ nix build .#nixosConfigurations.fr-mlh1.config.system.build.toplevel --no-link  
 | `backbone-dual-tunnel`, `network-fabric-vrf`, `networkd-restart` | the tunnels between the routers, and that a restart of the network cuts nothing |
 | `bird-filters` | what BGP accepts and announces |
 | `ssh-limits` | one address does not take all the SSH connections |
+| `periodic-curl` | the heartbeat of a router reaches its address, which is a secret that the machine does not show |
 | `alerts`, `weathermap`, `looking-glass`, `flows` | the tools of the NOC |
 | `provision`, `web`, `gateway` | the servers of the members, the panel and the website, the websites and ports |
 

@@ -23,9 +23,10 @@ in
     secretFile = ../../secrets/fr-par1/secrets.yaml;
   };
 
+  sops.secrets.heartbeat_url.sopsFile = ../../secrets/fr-par1/heartbeat.yaml;
   tiu.periodicCurl = {
     enable = true;
-    url = "https://status.tekitup.net/ext/heartbeat/pop-paris-1:interesting-galois-gallant-leavitt";
+    urlFile = config.sops.secrets.heartbeat_url.path;
   };
 
   tiu.networkFabric = {

@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, config, ... }:
 let
   trafficShaping = import ../../nixos-modules/traffic-shaping/backbone.nix;
 in
@@ -20,9 +20,10 @@ in
     secretFile = ../../secrets/fr-mlh1/secrets.yaml;
   };
 
+  sops.secrets.heartbeat_url.sopsFile = ../../secrets/fr-mlh1/heartbeat.yaml;
   tiu.periodicCurl = {
     enable = true;
-    url = "https://status.tekitup.net/ext/heartbeat/pop-mulhouse-1:confident-nightingale-gallant-jepsen";
+    urlFile = config.sops.secrets.heartbeat_url.path;
     interface = "ens19";
   };
 

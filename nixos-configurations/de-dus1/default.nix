@@ -29,9 +29,10 @@ in
     secretFile = ../../secrets/de-dus1/secrets.yaml;
   };
 
+  sops.secrets.heartbeat_url.sopsFile = ../../secrets/de-dus1/heartbeat.yaml;
   tiu.periodicCurl = {
     enable = true;
-    url = "https://status.tekitup.net/ext/heartbeat/pop-dusseldorf-1:quizzical-brown-compassionate-hofstadter";
+    urlFile = config.sops.secrets.heartbeat_url.path;
   };
 
   boot.loader.grub = {

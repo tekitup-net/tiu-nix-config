@@ -28,9 +28,13 @@ let
             "if!${cfg.interface}"
           ]
           ++ cfg.extraArgs
-          ++ [ cfg.url ]
+          # Given on standard input: an argument would show the address to every account of the machine.
+          ++ [
+            "--config"
+            "-"
+          ]
         )
-      }
+      } <<< "url = \"$(< "$CREDENTIALS_DIRECTORY/url")\""
     '';
   };
 in
@@ -38,10 +42,10 @@ in
   options.tiu.periodicCurl = {
     enable = lib.mkEnableOption "periodic curl timer";
 
-    url = lib.mkOption {
+    urlFile = lib.mkOption {
       type = lib.types.str;
-      description = "URL or address to curl periodically.";
-      example = "https://example.com/health";
+      description = "File that holds the URL to curl periodically. The URL can be a secret: only this service reads it.";
+      example = "/run/secrets/heartbeat_url";
     };
 
     interval = lib.mkOption {
@@ -71,7 +75,7 @@ in
 
   config = lib.mkIf cfg.enable {
     systemd.services.tiu-periodic-curl = {
-      description = "Curl ${cfg.url}";
+      description = "Curl the address of ${cfg.urlFile}";
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
 
@@ -79,6 +83,7 @@ in
         Type = "oneshot";
         ExecStart = lib.getExe curlCommand;
         DynamicUser = true;
+        LoadCredential = "url:${cfg.urlFile}";
         LockPersonality = true;
         MemoryDenyWriteExecute = true;
         NoNewPrivileges = true;
@@ -98,7 +103,7 @@ in
     };
 
     systemd.timers.tiu-periodic-curl = {
-      description = "Curl ${cfg.url} every ${cfg.interval}";
+      description = "Curl the address of ${cfg.urlFile} every ${cfg.interval}";
       wantedBy = [ "timers.target" ];
 
       timerConfig = {
