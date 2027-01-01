@@ -6,7 +6,7 @@ let
   certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=tekitup.net \
-      -addext subjectAltName=DNS:tekitup.net,DNS:geofeed.tekitup.net,DNS:panel.tekitup.net \
+      -addext subjectAltName=DNS:tekitup.net,DNS:geofeed.tekitup.net,DNS:panel.tekitup.net,DNS:mail.tekitup.net,DNS:paheko.tekitup.net,DNS:passbolt.tekitup.net,DNS:status.tekitup.net \
       -addext keyUsage=critical,digitalSignature,keyCertSign \
       -keyout $out/key.pem -out $out/cert.pem
   '';
@@ -37,7 +37,7 @@ let
                     f'node_network_{way}_bytes_total{{device="{n}"}} {0 if n in cut else int(time.time() * 1000)}\n'
                     for n in names for way in ("receive", "transmit")))
             elif self.path in ("/", "/geofeed.txt"):
-                self.answer(500 if self.path == "/" and os.path.exists("/tmp/nosite") else 200)
+                self.answer(500 if self.path == "/" and self.headers["Host"] == "tekitup.net" and os.path.exists("/tmp/nosite") else 200)
             else:
                 idle = lines("/tmp/idle")
                 self.answer(200, "".join(
@@ -147,6 +147,10 @@ pkgs.testers.runNixOSTest {
         networking.hosts."191.96.88.68" = [
           "tekitup.net"
           "geofeed.tekitup.net"
+          "mail.tekitup.net"
+          "paheko.tekitup.net"
+          "passbolt.tekitup.net"
+          "status.tekitup.net"
         ];
         networking.hosts."191.96.88.69" = [ "panel.tekitup.net" ];
         security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
