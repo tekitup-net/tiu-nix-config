@@ -101,8 +101,10 @@
         ];
         routes = [
           {
-            Destination = "191.96.88.126/32";
-            Gateway = "191.96.88.126";
+            # Smolder took .118 on 2027-01-02 (swap with a member's server): the
+            # interface keeps its old name, renaming it would recreate the VLAN.
+            Destination = "191.96.88.118/32";
+            Gateway = "191.96.88.118";
             GatewayOnLink = true;
             # Without it, changing the address above drops this route for good:
             # .126 was cut from 2026-12-22 to 2026-12-23.

@@ -91,7 +91,7 @@ pkgs.testers.runNixOSTest {
           "191.96.88.68/24"
           "191.96.88.69/24"
           "191.96.88.70/24"
-          "191.96.88.126/24"
+          "191.96.88.118/24"
           "1.1.1.1/32"
           "2a0c:b641:890:ffff::1/64"
           "2a0c:b641:890:ffff::2/64"
@@ -185,7 +185,7 @@ pkgs.testers.runNixOSTest {
     noc.succeed("mkdir -p /run/secrets && echo http://191.96.88.1:9000/hook > /run/secrets/discord_webhook && echo key1 wrong key2 > /run/secrets/bark_keys && chmod 600 /run/secrets/*")
     world.wait_for_open_port(9100)
     world.wait_for_open_port(443)
-    for address in ("191.96.88.126", "1.1.1.1", "2606:4700:4700::1111", "2a0c:b641:891:ffff::1"):
+    for address in ("191.96.88.118", "1.1.1.1", "2606:4700:4700::1111", "2a0c:b641:891:ffff::1"):
         noc.wait_until_succeeds(f"ping -c1 -W1 {address}", timeout=60)
     noc.succeed("systemctl start alerts")
     dus.succeed("mkdir -p /run/secrets && echo key1 > /run/secrets/bark_keys")
@@ -212,14 +212,14 @@ pkgs.testers.runNixOSTest {
     world.sleep(14)
     world.fail("test -e /tmp/posts || test -e /tmp/rings")
 
-    world.succeed("ip addr del 191.96.88.126/24 dev eth1; echo BGP_Webconex_V4 > /tmp/idle; echo gre_fr_mlh1_v4 > /tmp/cut; touch /tmp/nosite")
+    world.succeed("ip addr del 191.96.88.118/24 dev eth1; echo BGP_Webconex_V4 > /tmp/idle; echo gre_fr_mlh1_v4 > /tmp/cut; touch /tmp/nosite")
     wait("RED **Smolder**: not answering ping")
     wait("RED **fr-par1**: BGP session BGP_Webconex_V4 down")
     wait("RED **Link fr-par1 – fr-mlh1 (GRE over IPv4)**: down, traffic is on the backup")
     wait("RED **https://tekitup.net/**: not answering")
 
     # It ends while Discord is out of reach: the message comes later.
-    world.succeed("touch /tmp/nodiscord; rm /tmp/idle /tmp/cut /tmp/nosite; ip addr add 191.96.88.126/24 dev eth1")
+    world.succeed("touch /tmp/nodiscord; rm /tmp/idle /tmp/cut /tmp/nosite; ip addr add 191.96.88.118/24 dev eth1")
     world.sleep(10)
     world.fail("grep GREEN /tmp/posts")
     world.succeed("rm /tmp/nodiscord")
